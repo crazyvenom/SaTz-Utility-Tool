@@ -101,7 +101,7 @@ mod diagnostics_tests{
         assert!(report.contains("CommittedMiB") && report.contains("PercentProcessorTime"),"{report}");
     }
     #[test] fn parse_diagnostics(){
-        for script in [include_str!("reports/packet.ps1"),include_str!("reports/dns.ps1"),include_str!("reports/gpu.ps1"),include_str!("reports/pressure.ps1")]{
+        for script in [include_str!("reports/drivers.ps1"),include_str!("reports/dependencies.ps1"),include_str!("reports/rates.ps1"),include_str!("reports/crashes.ps1"),include_str!("reports/packet.ps1"),include_str!("reports/dns.ps1"),include_str!("reports/gpu.ps1"),include_str!("reports/pressure.ps1")]{
             let output=super::command(r"WindowsPowerShell\v1.0\powershell.exe")
                 .env("SATZ_SCRIPT",script)
                 .args(["-NoProfile","-NonInteractive","-Command","$ErrorActionPreference='Stop'; $null=[scriptblock]::Create($env:SATZ_SCRIPT)"]).output().unwrap();

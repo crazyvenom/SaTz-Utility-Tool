@@ -87,3 +87,33 @@ pub fn recent()->Result<String>{
     assert!(compare(&db,"400","FPS",250.).unwrap().contains("regression"));
  }
 }
+
+fn suggest(cpu:f64,gpu:Option<f64>,memory:f64)->String{
+    let mut advice=Vec::new();
+    if cpu>=85.{advice.push("CPU load stayed high. Compare the top CPU applications during a matched run. Review optional apps before closing any.")}
+    if gpu.is_some_and(|v|v>=95.){advice.push("GPU load stayed near capacity. Change one rendering setting and compare 1% lows at the same resolution.")}
+    if memory>=85.{advice.push("RAM usage stayed high. Check Memory details and Memory growth outside the game. A high percentage alone does not establish pressure.")}
+    if advice.is_empty(){advice.push("No sustained resource threshold crossed. Inspect the slowest presentation intervals and per-core activity. Brief stalls can escape one-second sampling.")}
+    advice.join("\n")
+}
+pub fn advice()->Result<String>{
+    let db=storage::open()?;
+    let mut q=db.prepare("SELECT session,count(*),avg(cpu),avg(gpu),avg(ram_mib) FROM measurements GROUP BY session HAVING count(cpu)>=10 AND count(ram_mib)>=10 ORDER BY session DESC LIMIT 6")?;
+    let runs=q.query_map([],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,f64>(2)?,r.get::<_,Option<f64>>(3)?,r.get::<_,f64>(4)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let Some(&(id,n,cpu,gpu,ram))=runs.first() else{return Ok("Record at least ten seconds with CPU and RAM readings, then stop and try again.".into())};
+    let total=crate::counters::read().1.ok_or("RAM capacity unavailable")?.1 as f64/1048576.;
+    if total<=0.{return Err("RAM capacity unavailable".into())}
+    let memory=100.*ram/total;
+    let mut s=format!("Offline rules • session {id} • {n} samples\nAverage CPU {cpu:.1}%    GPU {}    RAM {memory:.1}% of this PC\n",gpu.map(|v|format!("{v:.1}%")).unwrap_or_else(||"unavailable".into()));
+    if runs.len()>1{
+        let prior=runs[1..].iter().map(|r|r.2).sum::<f64>()/(runs.len()-1) as f64;
+        s+=&format!("CPU {:+.1} percentage points versus the {} preceding sessions. Workloads can differ.\n",cpu-prior,runs.len()-1);
+    }
+    s+=&suggest(cpu,gpu,memory);
+    s+="\nCompare three matched pairs before attributing a change to Gaming Mode.";
+    Ok(s)
+}
+#[test] fn advice_ignores_missing_sensors(){
+    assert!(!suggest(45.,None,30.).contains("GPU load"));
+    assert!(suggest(92.,Some(99.),88.).contains("Memory growth"));
+}

@@ -2,7 +2,7 @@
 // are included in the report or stored in history.
 use crate::{storage,system::Result};
 use std::{fs::File,io::Read,path::Path};
-pub const GUIDE:&str="Private trials • choose Valorant or MuMu in Profile settings. Warm up for five minutes. Capture three matched pairs with PresentMon. Use A1.csv, A2.csv, A3.csv for your normal settings and B1.csv, B2.csv, B3.csv for Gaming Mode. Alternate order within successive pairs. Keep the same game build, driver, resolution, display refresh, recorder and route. Use one renderer and swap chain per CSV. Include Application, ProcessID, SwapChainAddress, TimeInSeconds and MsBetweenPresents. Record at least 30 seconds each. Select all six files with Trial results. Only aggregate results are saved locally. MuMu presentation intervals can include repeated frames. Compare similar hot drops separately.";
+pub const GUIDE:&str="Private trials • choose Valorant or MuMu in Profile settings. Warm up for five minutes. Use Save trial with the renderer PID and label (for example 1234 A1). Use one private folder per game. This requires PresentMon. Switch Gaming Mode off for A and on for B. Use A1.csv, A2.csv, A3.csv for your normal settings and B1.csv, B2.csv, B3.csv for Gaming Mode. Alternate order within successive pairs. Keep the same game build, driver, resolution, display refresh, recorder and route. Use one renderer and swap chain per CSV. Include Application, ProcessID, SwapChainAddress, TimeInSeconds and MsBetweenPresents. Record at least 30 seconds each. Select all six files with Trial results. Only aggregate results are saved locally. MuMu presentation intervals can include repeated frames. Compare similar hot drops separately.";
 
 struct Run { app:String, seconds:f64, fps:f64, low:f64, tail:f64, late:f64 }
 fn parse(reader:impl Read,target:f64)->Result<Run>{
@@ -105,4 +105,41 @@ pub fn review()->Result<String>{
             assert!(parse(csv.replacen("test,3,x,0.005,5",bad,1).as_bytes(),120.).is_err());
         }
     }
+}
+
+fn trial_id(value:&str,gaming:bool)->Result<(&str,String)>{
+    let fields=value.split_whitespace().collect::<Vec<_>>();
+    if fields.len()!=2 || fields[0].parse::<u32>().unwrap_or(0)==0{
+        return Err("Enter renderer PID and trial label, for example 1234 A1.".into())
+    }
+    let label=fields[1].to_ascii_uppercase();
+    if !matches!(label.as_str(),"A1"|"A2"|"A3"|"B1"|"B2"|"B3"){
+        return Err("Use A1, A2, A3, B1, B2 or B3".into())
+    }
+    if label.starts_with('B')!=gaming{return Err("Switch Gaming Mode off for A runs and on for B runs before capture.".into())}
+    Ok((fields[0],label))
+}
+pub fn save(input:&str,gaming:bool)->Result<String>{
+    let (pid,label)=trial_id(input,gaming)?;
+    let p=crate::preferences::Prefs::load()?;
+    if !matches!(p.get("profile"),"Valorant"|"MuMu"){return Ok(GUIDE.into())}
+    let dir=rfd::FileDialog::new().set_title("Choose a private folder for this game's six trials").pick_folder().ok_or("Canceled")?;
+    crate::scanner::local(&dir)?;
+    let dest=dir.join(format!("{label}.csv"));
+    if dest.try_exists()?{return Err("That trial is already saved. Choose another label or folder.".into())}
+    crate::bench::capture(pid,p.target(),Some(&dest))
+}
+pub fn preserve(path:&Path,dest:&Path,target:f64)->Result<String>{
+    use std::io::Write;
+    let _=read(path,target)?;
+    let bytes=std::fs::read(path)?;
+    let mut f=File::create_new(dest)?;
+    f.write_all(&bytes)?;
+    f.sync_all()?;
+    Ok(format!("\nSaved {}. Keep this trace private.",dest.display()))
+}
+#[test] fn names_and_modes(){
+    assert!(trial_id("321 A1",false).is_ok());
+    assert!(trial_id("321 B3",true).is_ok());
+    for name in ["321 B1","321 ../A2","321 A4","0 A1","321 A1 &"]{assert!(trial_id(name,false).is_err())}
 }

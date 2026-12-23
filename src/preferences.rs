@@ -6,6 +6,7 @@ pub const OPTIONS:&[(&str,&[&str])]=&[
  ("profile",&["Maximum Gaming","Valorant","MuMu","Custom"]),
  ("record",&["Manual","Gaming session","Load spikes","Off"]),
  ("memory",&["Pressure","Manual","Threshold","Boost only"]),
+ ("updates",&["On launch","Manual"]),
  ("privacy",&["Ask before lookup","Local only","Hash on scan"]),
  ("poll",&["1","2","5","10"]),
  ("threshold",&["85","75","80","90","95"]),
@@ -74,7 +75,7 @@ impl Prefs{
 fn valid(k:&str,v:&str)->bool{OPTIONS.iter().any(|(key,vs)|*key==k && vs.contains(&v))}
 pub fn export()->Result<String>{
     let mut settings=Prefs::load()?.snapshot();
-    settings.remove("privacy");
+    settings.remove("privacy");settings.remove("updates");
     let retention:serde_json::Value=serde_json::from_str(&storage::settings()?)?;
     Ok(serde_json::to_string_pretty(&serde_json::json!({"format":2,"settings":settings,"retention":retention}))?)
 }
@@ -85,7 +86,7 @@ pub fn import(db:&mut Connection,v:serde_json::Value)->Result<()> {
     let tx=db.transaction()?;
     let profile=settings.get("profile").cloned().unwrap_or_else(||"Maximum Gaming".into());
     for (k,val) in settings{
-        if k=="privacy" || !safe_option(&k,&val){return Err("Unknown or protected preference".into())}
+        if k=="updates" || k=="privacy" || !safe_option(&k,&val){return Err("Unknown or protected preference".into())}
         let name=if PER_PROFILE.contains(&k.as_str()){scoped(&profile,&k)}else{k};
         tx.execute("INSERT OR REPLACE INTO preferences VALUES(?1,?2)",[name,val])?;
     }
@@ -151,11 +152,25 @@ fn select(db:&Connection,key:&str,value:&str)->Result<()>{
     assert_eq!(a.get("record"),"Manual");
     assert_eq!(a.get("power"),"High Performance");
     let mut settings=a.snapshot();
-    settings.remove("privacy");
+    settings.remove("privacy");settings.remove("updates");
     db.execute("DELETE FROM preferences",[]).unwrap();
     import(&mut db,serde_json::json!({"format":2,"settings":settings,"retention":{}})).unwrap();
     select(&db,"profile","MuMu").unwrap();
     assert_eq!(Prefs::from_db(&db).unwrap().get("record"),"Gaming session");
     assert!(!safe_option("profile/MuMu/privacy","Hash on scan"));
     assert!(!safe_option("profile/MuMu/close:a","review"));
+}
+
+pub fn privacy()->Result<String>{
+    let db=storage::open()?;
+    let current=Prefs::from_db(&db)?;
+    let local=current.get("privacy")!="Local only" || current.get("updates")!="Manual";
+    let (mode,updates,review)=if local{
+        ("Local only","Manual","Use local-only file scans and disable automatic release checks? Windows protection remains independent. Explicit network tests can still go online.")
+    }else{
+        ("Ask before lookup","On launch","Restore launch checks on GitHub and ask before browser fingerprint lookups? Defender may use its own cloud settings.")
+    };
+    if !crate::confirm(review){return Ok("Canceled".into())}
+    db.execute("INSERT OR REPLACE INTO preferences VALUES('privacy',?1),('updates',?2)",[mode,updates])?;
+    Ok(format!("Scanning • {mode}\nRelease checks • {updates}\nNo Windows, browser or credential settings changed."))
 }

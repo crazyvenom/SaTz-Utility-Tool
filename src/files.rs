@@ -203,6 +203,7 @@ pub fn combined(path:&Path)->Result<String>{
         return Ok("Canceled".into())
     }
     let hash=scan_hash(path)?;
+    if crate::scanner::skipped(&hash)?{return Ok("Excluded by fingerprint. No scan ran. Safety unknown.".into())}
     let mut report=format!("{}\nSHA-256   {hash}\nReview each engine separately. Missing results do not establish safety.",path.display());
     let mut completed=0;
     for (name,test) in [("Defender",0),("ClamAV",1),("YARA",2),("Authenticode",3)]{

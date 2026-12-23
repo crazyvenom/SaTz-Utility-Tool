@@ -135,3 +135,31 @@ pub fn startup(arg:Option<&str>)->Result<String>{
         assert!(local(Path::new(path)).is_err())
     }
 }
+
+fn fingerprint(s:&str)->Result<String>{
+    let key=s.trim().to_ascii_lowercase();
+    if key.len()!=64 || !key.bytes().all(|b|b.is_ascii_hexdigit()){return Err("Paste one full SHA-256 fingerprint.".into())}
+    Ok(key)
+}
+pub fn exclusions(name:&str,arg:&str)->Result<String>{
+    let db=crate::storage::journal()?;
+    if name!="Scanner exclusions"{
+        let key=fingerprint(arg)?;
+        if !crate::confirm(&format!("{name} for {key}? Applies to manual SaTzCore multi-engine file and process reviews only. Single-engine scans and Windows Security remain unchanged.")){return Ok("Canceled".into())}
+        let sql=if name=="Exclude fingerprint"{"INSERT OR IGNORE INTO ignored_scan_hashes VALUES(?1,unixepoch())"}else{"DELETE FROM ignored_scan_hashes WHERE digest=?1"};
+        db.execute(sql,[key])?;
+    }
+    let mut q=db.prepare("SELECT digest FROM ignored_scan_hashes ORDER BY created DESC")?;
+    let entries=q.query_map([],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(format!("{} manual multi-engine exclusions. Paste SHA-256 to add or remove. A changed file has a different fingerprint.\n{}",entries.len(),entries.join("\n")))
+}
+pub fn skipped(hash:&str)->Result<bool>{
+    let db=crate::storage::journal()?;
+    let exists:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM ignored_scan_hashes WHERE digest=?)",[fingerprint(hash)?],|r|r.get(0))?;
+    Ok(exists && !crate::confirm("You excluded this fingerprint. Override the exclusion for this scan only?"))
+}
+#[test] fn exact_fingerprints(){
+    assert!(fingerprint(&"Z".repeat(64)).is_err());
+    assert!(fingerprint("*").is_err());
+    assert_eq!(fingerprint(&"B".repeat(64)).unwrap(),"b".repeat(64));
+}

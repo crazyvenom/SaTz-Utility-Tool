@@ -107,7 +107,7 @@ fn run()->Result<(),slint::PlatformError>{
     drop(sys);
     if let Some(g)=gpu.as_ref(){ui.set_card(g.name.as_str().into())}
     if recover(&ui){ui.set_status("Ready   •   Manual controls".into())}
-    if !std::env::args().any(|s|s=="--smoke-test"){
+    if !std::env::args().any(|s|s=="--smoke-test") && Prefs::load().is_ok_and(|p|p.get("updates")=="On launch"){
         let target=ui.as_weak();
         std::thread::spawn(move ||{
             if let Ok(message)=system::updates(){
@@ -211,21 +211,22 @@ fn run()->Result<(),slint::PlatformError>{
             ui.set_report(sensor.as_ref().as_ref().map(|g|g.details()).unwrap_or_else(||"NVIDIA sensor interface unavailable".into()).into());
             return
         }
-        if ui.get_gaming() && (scanner::task(&action) || matches!(action.as_str(),"Trial results"|"Memory growth"|"Boost My PC"|"Storage benchmark"|"Multi-core CPU"|"CPU benchmark"|"Trim SaTzCore"|"Memory benchmark"|"Local AI"|"Duplicate files")){
+        if ui.get_gaming() && (scanner::task(&action) || matches!(action.as_str(),"App launch test"|"Driver candidates"|"Trial results"|"Memory growth"|"Boost My PC"|"Storage benchmark"|"Multi-core CPU"|"CPU benchmark"|"Trim SaTzCore"|"Memory benchmark"|"Local AI"|"Duplicate files")){
             ui.set_report("Turn off Gaming Mode before running this intensive task.".into());return
         }
+        let gaming=ui.get_gaming();
         let arg=if action=="Save report"{ui.get_report()}else{ui.get_argument()}.to_string();
         scanner::reset();
         ui.set_scanning(scanner::task(&action));
         ui.set_busy(true);
-        ui.set_status(if action=="Memory growth"{"Sampling process memory for 10 seconds"}else if action.starts_with("Capture "){ "PresentMon   •   60-second frame capture" }else{"Working   •   Waiting for the selected task"}.into());
+        ui.set_status(if action=="Memory growth"{"Sampling process memory for 10 seconds"}else if action=="Save trial" || action.starts_with("Capture "){ "PresentMon   •   60-second frame capture" }else{"Working   •   Waiting for the selected task"}.into());
         ui.set_report("Collecting results…".into());
         let target=ui.as_weak();
         let changed=editor.clone();
         // The Slint callback reloads validated settings on the UI thread.
 
         std::thread::spawn(move ||{
-            let result=std::panic::catch_unwind(||actions::run(&action,&arg).map_err(|e|e.to_string())).unwrap_or_else(|_|Err("Task failed unexpectedly.".into()));
+            let result=std::panic::catch_unwind(||(if action=="Save trial"{trials::save(&arg,gaming)}else{actions::run(&action,&arg)}).map_err(|e|e.to_string())).unwrap_or_else(|_|Err("Task failed unexpectedly.".into()));
             let ok=result.is_ok();
             let mut message=result.unwrap_or_else(|e|format!("Task incomplete\n\n{e}"));
             if message.is_empty(){message="The provider returned no entries.".into()}

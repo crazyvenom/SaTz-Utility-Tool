@@ -57,12 +57,16 @@ pub fn memory()->Result<String>{
 }
 
 pub fn timed_capture(arg:&str,target:f64)->Result<String>{
+    capture(arg,target,None)
+}
+pub fn capture(arg:&str,target:f64,save:Option<&std::path::Path>)->Result<String>{
     let pid=arg.trim().parse::<u32>().map_err(|_|"Enter the game or emulator renderer PID from Processes first.")?;
     if pid==0 || pid==std::process::id(){return Err("Choose the game process.".into())}
     let tool=std::path::PathBuf::from(std::env::var_os("ProgramFiles").ok_or("Program Files unavailable")?).join(r"PresentMon\PresentMon.exe");
     if !tool.is_file(){return Err("Install the official PresentMon console tool as Program Files / PresentMon / PresentMon.exe. You can also use CSV import.".into())}
     let identity=crate::process::identify(pid)?;
-    if !crate::confirm(&format!("Capture 60 seconds of host presentation times for PID {pid}?\n{}\nTarget {target} FPS. SaTzCore will wait for capture to finish. The summary is saved locally.",identity.0.display())){
+    let notice=save.map(|d|format!("\nAlso retain a private CSV at {}. It may contain application names and PIDs.",d.display())).unwrap_or_default();
+    if !crate::confirm(&format!("Capture 60 seconds of host presentation times for PID {pid}?\n{}\nTarget {target} FPS. SaTzCore will wait for capture to finish. The summary is saved locally.{notice}",identity.0.display())){
         return Ok("Canceled".into())
     }
     if crate::process::identify(pid)?!=identity{return Err("Process changed. Capture canceled.".into())}
@@ -103,7 +107,8 @@ pub fn timed_capture(arg:&str,target:f64)->Result<String>{
             std::thread::sleep(Duration::from_millis(250));
         }
         if crate::process::identify(pid)?!=identity{return Err("Process changed during capture. Discarding comparison.".into())}
-        let result=crate::files::analyze(&path,target,&samples)?;
+        let mut result=crate::files::analyze(&path,target,&samples)?;
+        if let Some(dest)=save {result+=&crate::trials::preserve(&path,dest,target)?;}
         let mut db=crate::storage::open()?;
         crate::storage::store_session(&mut db,&format!("Timed host capture • target {target} FPS • {} load samples",samples.len()),&samples)?;
         Ok(result)
@@ -165,4 +170,18 @@ pub fn disk()->Result<String>{
     let output=format!("{}\n{}",crate::insights::compare(&db,"Cached write","MiB/s",write)?,crate::insights::compare(&db,"Cached read","MiB/s",read)?);
     crate::storage::log("benchmark",&output)?;
     Ok(output)
+}
+
+pub fn launch()->Result<String>{
+    if !crate::confirm("Measure five launches of a Windows command that prints its own OS version? This measures process startup and command completion, not game loading."){return Ok("Canceled".into())}
+    let mut values=Vec::new();
+    for _ in 0..5{
+        let start=Instant::now();
+        crate::system::output("cmd.exe",&["/d","/c","ver"])?;
+        values.push(start.elapsed().as_secs_f64()*1000.);
+    }
+    values.sort_by(f64::total_cmp);
+    let result=format!("Command startup and completion • five runs\nMedian {:.2} ms   Range {:.2}–{:.2} ms",values[2],values[0],values[4]);
+    crate::storage::log("benchmark",&result)?;
+    Ok(result)
 }

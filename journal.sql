@@ -13,3 +13,7 @@ CREATE INDEX IF NOT EXISTS pending ON changes(temporary,phase,id);
 CREATE TABLE IF NOT EXISTS excluded_updates (
  package TEXT PRIMARY KEY COLLATE NOCASE
 );
+CREATE TABLE IF NOT EXISTS ignored_scan_hashes(
+ digest TEXT PRIMARY KEY CHECK(length(digest)=64),
+ created INTEGER NOT NULL
+);
