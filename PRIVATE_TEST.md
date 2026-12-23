@@ -13,7 +13,11 @@ This unsigned x64 build is for private evaluation before release. It is incomple
 4. Record for 30 seconds, stop, then open Gaming → Export samples and save to a new file. Verify CPU and RAM change. Unavailable sensors remain blank. Check Offline advice in Tools. Close and reopen. Confirm the history remains.
 5. Record the active plan in Gaming → Power plans. Toggle Gaming Mode and review the consent prompt. Turn it off and verify the original plan. Repeat with normal exit while active. If the plan is wrong, stop testing and inspect Settings → Recovery and Windows Power Options.
 
-## Additional checks in private.2
+## Dashboard alignment in private.3
+
+Close the previous version completely before starting this build. Maximize the window. Check that the wordmark stays at the top left, all eight tabs stay in the left column, and the selected profile sits beside the artwork. Confirm both lines of Boost My PC remain visible. Restore the window and resize again. The supplied Dashboard-example.png is a native Windows render with sample data.
+
+## Additional checks
 
 - Hardware → Overhead test samples the utility for ten seconds. Repeat with the window minimized. The results are a short observation, not the full release performance test.
 - Settings → Show charts cycles from the default system graphs to NVIDIA sensors and then hidden plots. Unsupported NVIDIA hardware falls back to system readings.

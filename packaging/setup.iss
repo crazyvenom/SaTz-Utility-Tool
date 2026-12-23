@@ -1,7 +1,7 @@
 [Setup]
 AppId=SaTzCore.Desktop
 AppName=SaTzCore
-AppVersion=0.9.0-private.2
+AppVersion=0.9.0-private.3
 DefaultDirName={localappdata}\Programs\SaTzCore
 DefaultGroupName=SaTzCore
 PrivilegesRequired=lowest

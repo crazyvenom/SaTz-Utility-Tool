@@ -14,13 +14,14 @@ if ((Get-FileHash $bin).Hash -ne (Get-FileHash dist/portable/SaTzCore-Portable.e
 Compress-Archive -LiteralPath @('dist/portable/SaTzCore-Portable.exe','dist/portable/portable.flag','dist/portable/LICENSE') -DestinationPath dist/SaTzCore-Portable.zip
 Expand-Archive dist/SaTzCore-Portable.zip -DestinationPath dist/verify
 if (!(Test-Path dist/verify/portable.flag) -or (Get-FileHash dist/verify/SaTzCore-Portable.exe).Hash -ne (Get-FileHash $bin).Hash){throw 'Portable archive mismatch'}
-$files=@($bin,'dist/SaTzCore-Setup.exe','dist/SaTzCore-Portable.zip','dist/Cargo.lock','LICENSE','PRIVATE_TEST.md')
+Copy-Item (Join-Path $env:RUNNER_TEMP 'Dashboard-example.png') dist/Dashboard-example.png
+$files=@($bin,'dist/Dashboard-example.png','dist/SaTzCore-Setup.exe','dist/SaTzCore-Portable.zip','dist/Cargo.lock','LICENSE','PRIVATE_TEST.md')
 $files | ForEach-Object { "$((Get-FileHash $_).Hash)  $(Split-Path -Leaf $_)" } | Set-Content dist/SHA256.txt -Encoding ascii
 $files+='dist/SHA256.txt'
 $payload=@{
     tag_name=$tag
     target_commitish=$sha
-    name="SaTzCore 0.9.0-private.2 - Windows x64 test - $($sha.Substring(0,8))"
+    name="SaTzCore 0.9.0-private.3 - Windows x64 test - $($sha.Substring(0,8))"
     draft=$true
     prerelease=$true
     body="Private test only. Do not publish this draft. Source $sha. Unsigned. Start with SaTzCore.exe as a standard user. See PRIVATE_TEST.md and verify SHA256.txt. No need to run the installer as well."

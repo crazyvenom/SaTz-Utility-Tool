@@ -1,26 +1,81 @@
-// Render verification runs inside the real Windows binary. No screenshots are uploaded.
+// Check real native pixels, including the screenshot's 1920 x 1017 client.
 use crate::ui::Dashboard;
 use slint::ComponentHandle;
+pub fn size()->Option<slint::PhysicalSize>{
+    let value=std::env::var("SATZ_SMOKE_SIZE").ok()?;
+    let (w,h)=value.split_once('x')?;
+    Some(slint::PhysicalSize::new(w.parse().ok()?,h.parse().ok()?))
+}
 pub fn verify(ui:&Dashboard){
     let pixels=ui.window().take_snapshot().expect("native dashboard snapshot");
     let w=pixels.width() as usize;
     let h=pixels.height() as usize;
-    assert!(w>=700 && h>=480,"Window unexpectedly small");
-    let mut colors=[0usize;4];
-    for (n,p) in pixels.as_bytes().chunks_exact(4).enumerate(){
-        let x=n%w;
-        let y=n/w;
-        if p[0]<45 && p[1]<75 && p[2]<105{colors[0]+=1}
-        if p[0]>175 && p[1]>175 && p[2]>175 {colors[1]+=1}
-        if p[0]<100 && p[1]>120 && p[2]>175{
-            if x>w/2 && y<h*6/10 {colors[2]+=1}
-            if x>w*7/10 && y>h*65/100 {colors[3]+=1}
-        }
+    if let Some(requested)=size(){
+        assert_eq!((w,h),(requested.width as usize,requested.height as usize),"Wrong client geometry");
     }
-    assert!(colors[0]>w*h/3,"Missing dark canvas {colors:?}");
-    assert!(colors[1]>100,"Missing dashboard labels {colors:?}");
-    assert!(colors[2]>500,"Missing Speed S artwork {colors:?}");
-    assert!(colors[3]>100,"Missing Boost control {colors:?}");
+    let k=ui.window().scale_factor() as f64;
+    if let Ok(scale)=std::env::var("SLINT_SCALE_FACTOR"){
+        assert!((k-scale.parse::<f64>().unwrap()).abs()<0.01,"Unexpected scale {k}");
+    }
+    // Only the CI fixture window is rendered. Never capture the Windows desktop.
+    if w==1920 && h==1017 && k==1. && std::env::var("GITHUB_ACTIONS").as_deref()==Ok("true"){
+        ui.set_processor("CPU model".into());
+        ui.set_card("Graphics adapter".into());
+        ui.set_status("Layout test    •    Sample data".into());
+        ui.set_cpu("12%".into()); ui.set_gpu("8%".into()); ui.set_ram("10.2 / 32 GiB".into()); ui.set_memory("21.8 GiB available".into());
+        for i in 0..3{
+            let series=(0..60).map(|n|24.+16.*((n as f64*0.47+i as f64).sin())+6.*(n as f64*1.82).cos()).collect();
+            let image=crate::graph(&series,i);
+            match i{0=>ui.set_cpu_plot(image),1=>ui.set_gpu_plot(image),_=>ui.set_ram_plot(image)}
+        }
+        let preview=ui.window().take_snapshot().unwrap();
+        let dst=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("Dashboard-example.png");
+        image::save_buffer(dst,preview.as_bytes(),1920,1017,image::ColorType::Rgba8).unwrap();
+    }
+    let (width,height)=(w as f64/k,h as f64/k);
+    let bar=(height*0.071).clamp(48.,72.);
+    let side=(width*0.1513).clamp(164.,246.);
+    let step=((height-bar-48.)/8.6).min(76.);
+    let top=bar+((height-bar)*0.05).min(48.);
+    let margin=(width*0.0158).clamp(14.,30.);
+    let left=side+margin;
+    let span=width-side-2.*margin;
+    let band=(height*0.266).min(278.);
+    let d=(band-8.).min((width-side)*0.196);
+    let foot=height-(height*0.034).min(40.)-band;
+    let metric=foot-(height*0.018).min(24.)-(height*0.162).clamp(98.,180.);
+    let count=|x:f64,y:f64,a:f64,b:f64,cyan:bool|{
+        let mut total=0;
+        for row in ((y*k) as usize)..(((y+b)*k) as usize).min(h){
+            for col in ((x*k) as usize)..(((x+a)*k) as usize).min(w){
+                let at=(row*w+col)*4;
+                let p=&pixels.as_bytes()[at..at+3];
+                if if cyan{p[0]<110 && p[1]>125 && p[2]>175}else{p.iter().all(|v|*v>165)}{total+=1}
+            }
+        }
+        total
+    };
+    assert!(count(0.,0.,bar*5.,bar,true)>100,"Wordmark outside header");
+    assert!(count(5.,top,13.,step*0.85,true)>20,"Sidebar selection displaced");
+    for i in 0..8{
+        assert!(count(side*0.39,top+i as f64*step,side*0.58,step*0.84,false)>18,"Missing navigation label {i}");
+    }
+    assert!(count(left,bar,span*0.38,(metric-bar)*0.59,false)>180,"Profile not on left");
+    assert!(count(left+span*0.58,bar,span*0.42,metric-bar,true)>450,"Missing right-side art");
+    for i in 0..3{
+        let x=left+i as f64*span/3.;
+        assert!(count(x,metric,span/8.,height*0.052,true)>10,"Misaligned metric {i}");
+        let item=(span-d-2.*margin)/3.;
+        let start=left+item*i as f64;
+        let cy=foot+band*0.545+13.5;
+        assert!(count(start,cy-14.,item*0.46,28.,true)>15,"Missing shortcut icon {i}");
+        assert!(count(start+item*0.35,cy-11.,item*0.61,22.,false)>18,"Shortcut text baseline {i}");
+    }
+    let x=width-margin-d;
+    let y=foot+(band-d)/2.;
+    for line in [0.445,0.608]{
+        assert!(count(x+d*0.2,y+7.+(d-14.)*line,d*0.6,(d-14.)*0.155,false)>25,"Missing Boost line {line}");
+    }
 }
 
 // Fixtures are restricted to the isolated smoke-test profile.

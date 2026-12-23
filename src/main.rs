@@ -348,6 +348,12 @@ fn run()->Result<(),slint::PlatformError>{
     });
     if std::env::args().any(|a|a=="--smoke-test"){
         let weak=ui.as_weak();
+        if let Some(size)=validation::size(){
+            let window=ui.as_weak();
+            Timer::single_shot(Duration::from_millis(350),move ||{
+                window.upgrade().unwrap().window().set_size(size);
+            });
+        }
         Timer::single_shot(Duration::from_secs(3),move ||{
             let ui=weak.upgrade().unwrap();
             validation::verify(&ui);

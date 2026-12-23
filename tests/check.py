@@ -36,3 +36,9 @@ print(len(set(labels)), 'distinct panel commands checked for handler references'
 for src in (p/'src').glob('*.rs'):
     modules=re.findall(r'^mod\s+(\w+)\s*\{',src.read_text(encoding='utf-8'),re.M)
     assert len(set(modules))==len(modules),src
+
+# A missing axis implicitly centers independent Slint children in the window.
+ui=(p/'src/ui.rs').read_text(encoding='utf-8')
+for region in ('header','rail','content','profile-block'):
+    assert re.search(rf'{region} := \w+ \{{\s*x: [^;]+;\s*y: [^;]+;',ui),f'{region} needs both anchors'
+assert 'Boost\\nMy PC' not in ui, 'Do not elide a multiline button label'
