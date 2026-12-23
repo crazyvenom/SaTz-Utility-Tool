@@ -130,7 +130,7 @@ pub fn boost()->Result<String>{
     if !targets.is_empty(){
         if !crate::confirm(&format!("Request one window close per listed process? Save your work. Closing windows cannot be undone.\n{summary}")){return Ok("Canceled. No close requests sent.".into())}
         for (pid,expected) in targets{
-            if policy(&db,&expected.0)!="review" || identify(pid).ok()!=Some(expected){continue}
+            if policy(&db,&expected.0)?!="review" || identify(pid).ok()!=Some(expected){continue}
             let mut req=Request{pid,sent:false,probe:false};
             unsafe{EnumWindows(Some(close_window),&mut req as *mut Request as isize);}
             if req.sent{count+=1}
@@ -158,5 +158,15 @@ mod tests {
             assert_eq!(policy(&db,path).unwrap(),state);
         }
         for name in ["explorer.exe","svchost.exe","unknown.exe","valorant.exe","msmpeng.exe"]{assert!(!supported(name))}
+    }
+}
+
+#[cfg(test)] mod windows_inventory {
+    #[test]
+    fn inspect_own_process_without_closing(){
+        let pid=std::process::id().to_string();
+        let detail=super::review(&pid,false).unwrap();
+        assert!(detail.contains("Protected from closure"));
+        assert!(super::review(&pid,true).is_err());
     }
 }
