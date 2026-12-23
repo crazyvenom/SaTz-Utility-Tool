@@ -4,6 +4,8 @@ mod preferences;
 mod insights;
 mod vault;
 mod maintenance;
+mod validation;
+mod tweaks;
 use preferences::Prefs;
 mod bench;
 mod counters;
@@ -78,6 +80,18 @@ fn recover(ui:&Dashboard)->bool {
 }
 fn run()->Result<(),slint::PlatformError>{
     let ui=Dashboard::new()?;
+    if std::env::args().any(|s|s=="--smoke-test"){
+        std::panic::set_hook(Box::new(|ctx|{
+            eprintln!("{ctx}");
+            if let Some(log)=std::env::var_os("RUNNER_TEMP"){
+                let file=std::path::PathBuf::from(log).join("SaTzCore-panic.txt");
+                if let Ok(mut f)=std::fs::File::create_new(file){
+                    use std::io::Write;
+                    let _=writeln!(f,"{ctx}");
+                }
+            }
+        }));
+    }
     let artwork=image::load_from_memory(include_bytes!("../assets/dashboard.png")).expect("bundled artwork").into_rgba8();
     ui.set_art(Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(artwork.as_raw(),artwork.width(),artwork.height())));
     drop(artwork);
@@ -278,6 +292,7 @@ fn run()->Result<(),slint::PlatformError>{
         let weak=ui.as_weak();
         Timer::single_shot(Duration::from_secs(3),move ||{
             let ui=weak.upgrade().unwrap();
+            validation::verify(&ui);
             assert!(ui.get_cpu().contains('%'));
             assert!(ui.get_ram().contains("GiB"));
             ui.invoke_capture();

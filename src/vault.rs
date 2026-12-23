@@ -1,7 +1,7 @@
 // Local recovery vault. Use a locked source handle throughout verification and
 // retirement. The encrypted payload includes its own name, kind and fingerprint.
 use crate::{confirm,storage,system::Result};
-use std::{path::{Path,PathBuf},fs::{self,File,OpenOptions},io::{Read,Write},os::windows::fs::{OpenOptionsExt,MetadataExt},ffi::c_void,os::windows::io::AsRawHandle,ptr};
+use std::{path::{Path,PathBuf},fs::{self,OpenOptions},io::{Read,Write},os::windows::fs::{OpenOptionsExt,MetadataExt},ffi::c_void,os::windows::io::AsRawHandle,ptr};
 use sha2::{Sha256,Digest};
 const LIMIT:u64=64*1024*1024;
 const REPARSE:u32=0x400;
@@ -86,6 +86,17 @@ fn stage(root:&Path,name:&str,kind:&str,approve:impl FnOnce(&str)->bool,boxdir:&
     let mut check=vec![];
     target.read_to_end(&mut check)?;
     if crypt(&check,false)?!=payload{return Err("Backup verification failed. Source retained.".into())}
+    // Verify the complete on-disk representation as well as the restored data.
+    // The separate digest is itself protected for the current Windows user.
+    let manifest=protected_path(boxdir,&format!("{id}.receipt"))?;
+    let receipt=format!("{id}:{}",fingerprint(&check));
+    let mut approval=OpenOptions::new().create_new(true).write(true).read(true).share_mode(0).open(&manifest)?;
+    approval.write_all(&crypt(receipt.as_bytes(),true)?)?;
+    approval.sync_all()?;
+    approval.rewind()?;
+    let mut persisted=vec![];
+    approval.read_to_end(&mut persisted)?;
+    if crypt(&persisted,false)?!=receipt.as_bytes(){return Err("Receipt verification failed. Source retained.".into())}
     // FileDispositionInfo uses a BOOL. This retires only the already-open file.
     let delete=1i32;
     if unsafe{SetFileInformationByHandle(original.as_raw_handle(),4,(&delete as *const i32).cast(),4)}==0{
@@ -102,6 +113,14 @@ fn unpack(boxdir:&Path,id:&str)->Result<(serde_json::Value,Vec<u8>)>{
     if m.file_attributes()&REPARSE!=0||m.len()>LIMIT+65536{return Err("Invalid vault entry".into())}
     let mut data=vec![];
     file.read_to_end(&mut data)?;
+    let receipt_path=protected_path(boxdir,&format!("{id}.receipt"))?;
+    let receipt=OpenOptions::new().read(true).custom_flags(0x00200000).open(receipt_path)?;
+    if receipt.metadata()?.file_attributes()&REPARSE!=0{return Err("Invalid receipt".into())}
+    let mut expected=vec![];
+    receipt.take(4096).read_to_end(&mut expected)?;
+    if crypt(&expected,false)?!=format!("{id}:{}",fingerprint(&data)).as_bytes(){
+        return Err("The stored backup changed. Recovery stopped.".into())
+    }
     let mut raw=crypt(&data,false)?;
     let pos=raw.iter().position(|b|*b==10).ok_or("Invalid header")?;
     let v:serde_json::Value=serde_json::from_slice(&raw[..pos])?;
@@ -186,7 +205,7 @@ pub fn list()->Result<String>{
     bytes[10]^=1;
     fs::write(&sealed,bytes).unwrap();
     assert!(unpack(&temp,id).is_err());
-    fs::remove_file(src).unwrap();fs::remove_file(sealed).unwrap();fs::remove_dir(temp).unwrap();
+    fs::remove_file(src).unwrap();fs::remove_file(sealed).unwrap();fs::remove_file(temp.join(format!("{id}.receipt"))).unwrap();fs::remove_dir(temp).unwrap();
  }
  #[test] fn names(){for name in ["..","folder/file","a:b","foo\\bar","a."]{assert!(!clean_name(name))}}
 }

@@ -70,11 +70,16 @@ jobs:
             summary="Windows build and tests passed"
           else
             RESULT=failure
+            if [[ -f "$RUNNER_TEMP/SaTzCore-panic.txt" ]]; then
+              head -2 "$RUNNER_TEMP/SaTzCore-panic.txt" | while read -r line; do
+                gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=failure -f context="test / ${line:0:95}" --silent
+              done
+            fi
             gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=failure -f context="phase / $PHASE" --silent
             summary=$(grep -Ei 'error|failed' build.log | head -2 | tr '\n' ' ' | cut -c1-130 || true)
           fi
           if [[ "$RESULT" == failure && -f build.log ]]; then
-            grep -Ei 'error|^ *-->|failed|^ *[0-9]+ \|' build.log | head -16 | cat -n | while read -r line; do
+            grep -Ei 'error|panic|^ *-->|failed|^ *[0-9]+ \|' build.log | head -16 | cat -n | while read -r line; do
               gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=failure -f context="build / ${line:0:100}" --silent
             done || true
           fi

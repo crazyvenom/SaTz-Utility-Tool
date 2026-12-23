@@ -1,6 +1,7 @@
 param([string]$Exe = 'target/release/satzcore.exe')
 $ErrorActionPreference = "Stop"
 $env:SLINT_BACKEND = "winit-software"
+$env:SLINT_SCALE_FACTOR = if ($Exe -match 'Portable') {'1.25'} elseif ($Exe -match 'SaTzCoreTest') {'1.5'} else {'1.0'}
 $app = Start-Process -FilePath $Exe -ArgumentList '--smoke-test' -PassThru
 if (!$app.WaitForExit(45000)) {
     $app.Kill()

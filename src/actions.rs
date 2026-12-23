@@ -8,7 +8,7 @@ pub const PAGES:&[(&str,&[&str])]=&[
     ("Clean Junk estimates files. Review cleanup moves selected old .tmp files into encrypted recovery. Type an exact WinGet package ID for upgrades or removal.",&["Clean Junk","Review cleanup","Recovery log","Restore cleanup","Storage map","Debloat review","Software updates","Upgrade by ID","Uninstall by ID","Disk Cleanup","Storage settings","Largest files","Duplicate files","Drives","Drive health","Optimize drives","Software inventory","Store apps","Uninstall apps"]),
     ("Choose a report. Missing sensors are left unavailable.",&["System info","Network activity","Driver backup","Driver rollback","Load insights","Self usage","NVIDIA sensors","Drivers","Device problems","Windows Update","Drives","Drive health","Network","Network settings","Power plans"]),
     ("Compare benchmark history or review system errors. Local AI sends only your typed question to Ollama on this PC.",&["Boost My PC","Boost settings","Multi-core CPU","Storage benchmark","Verify Windows","Repair Windows","Restore point","Privacy review","Software updates","Upgrade by ID","Uninstall by ID","CPU benchmark","Session history","Network test","Windows errors","App crashes","Restore points","Privacy controls","Local AI","Memory benchmark","Windows Update","Uninstall apps","Optimize drives"]),
-    ("Select a setting to cycle values. Use Recovery log to find IDs. Select an interval and enter days from 1 to 3650. Shortening a retention period expires old data on the next database open.",&["Storage policy","Maintenance","Reminders","Profile settings","Target FPS","Power behavior","Recording mode","Boost settings","Memory mode","Memory threshold","Polling interval","Show charts","Lookup privacy","Recovery log","Restore item","Restore cleanup","Session days","Benchmark days","Export settings","Import settings","Recovery","Check updates","Session history","Privacy controls","Startup settings"])
+    ("Select a setting to cycle values. Use Recovery log to find IDs. Select an interval and enter days from 1 to 3650. Shortening a retention period expires old data on the next database open.",&["Storage policy","Maintenance","Reminders","Profile settings","Target FPS","Power behavior","Recording mode","Boost settings","Memory mode","Memory threshold","Polling interval","Show charts","Lookup privacy","Recovery log","Restore item","Restore cleanup","Reduce menu motion","Undo menu motion","Reduce window motion","Undo window motion","Session days","Benchmark days","Export settings","Import settings","Recovery","Check updates","Session history","Privacy controls","Startup settings"])
 ];
 fn pick(folder:bool)->Result<std::path::PathBuf>{
     let p=if folder{FileDialog::new().pick_folder()}else{FileDialog::new().pick_file()};
@@ -16,6 +16,7 @@ fn pick(folder:bool)->Result<std::path::PathBuf>{
 }
 pub fn run(name:&str,arg:&str)->Result<String>{
     match name{
+        "Reduce menu motion"|"Undo menu motion"|"Reduce window motion"|"Undo window motion"=>crate::tweaks::run(name),
         "Profile settings"=>Prefs::cycle("profile"),
         "Recording mode"=>Prefs::cycle("record"),
         "Memory mode"=>Prefs::cycle("memory"),
