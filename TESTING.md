@@ -45,3 +45,7 @@ Public distribution stays on hold until the feature work is complete and the own
 The [Windows validation run](https://github.com/crazyvenom/SaTz-Utility-Tool/actions/runs/51377650628) for commit ec96cd2489193e33b5f4fc72345ed42f0719bcbc passed both jobs. The release-mode Rust suite contains 45 tests. It covers worker shutdown using a live helper with a delayed write, non-overwriting trial export and profile separation. The delivery step checked the asset lengths and GitHub digests. The unpublished draft includes the dependency lockfile. Routine CI has returned to read-only repository contents and does not distribute binaries.
 
 The test machine was a hosted Windows Server 2022 runner. Live gameplay, external scanner verdicts, driver changes and repairs were not tested on the target Windows 10 PC. The [remaining gates](ROADMAP.md) still apply.
+
+### Private build 0.9.0-private.2
+
+The [Windows test and delivery run](https://github.com/crazyvenom/SaTz-Utility-Tool/actions/runs/51385384461) for 52afad79edfde1bb4ca41e5d3ba7b2089e26b205 passed the 48 Rust tests, dashboard startup, PC inventory check, portable startup and installer lifecycle. It also downloaded the staged standalone executable through GitHub, matched its SHA-256 to the tested binary and ran the dashboard smoke test on that downloaded copy. Validation used a Windows Server 2022 runner. Windows 10 gameplay, NVIDIA monitoring, live engine coverage and machine-specific changes still need separate acceptance. The release remains an unpublished draft.
