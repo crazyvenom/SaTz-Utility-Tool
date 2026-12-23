@@ -205,9 +205,9 @@ slint::slint! {
                     VerticalLayout {
                         spacing: 12px;
                         Label { height: 32px; text: root.heading; color: #2aebff; font-size: 18px; }
-                        if root.page == 2 || root.page == 7 || root.page == 6: LineEdit {
+                        if root.page == 1 || root.page == 2 || root.page == 7 || root.page == 6: LineEdit {
                             text <=> root.argument;
-                            placeholder-text: root.page == 2 ? "Process ID for review" : root.page == 7 ? "History retention in days" : "Optional local assistant question";
+                            placeholder-text: root.page == 1 ? "Renderer process ID for 60-second capture" : root.page == 2 ? "Process ID for review" : root.page == 7 ? "History retention in days" : "Optional local assistant question";
                         }
                         TextEdit { text: root.report; read-only: true; wrap: word-wrap; }
                         HorizontalLayout {

@@ -24,19 +24,19 @@ pub fn list(by_memory:bool)->Result<String>{
     }
     Ok(text)
 }
-struct Request{pid:u32,sent:bool}
+struct Request{pid:u32,sent:bool,probe:bool}
 unsafe extern "system" fn close_window(hwnd:HWND,arg:LPARAM)->BOOL {
     // EnumWindows calls synchronously with a pointer owned by the caller.
     let req=&mut *(arg as *mut Request);
     let mut pid=0;
     GetWindowThreadProcessId(hwnd,&mut pid);
     if pid==req.pid && IsWindowVisible(hwnd)!=0 {
-        req.sent=PostMessageW(hwnd,WM_CLOSE,0,0)!=0;
+        req.sent=req.probe || PostMessageW(hwnd,WM_CLOSE,0,0)!=0;
         return 0
     }
     1
 }
-fn identify(pid:u32)->Result<(PathBuf,u64)>{
+pub fn identify(pid:u32)->Result<(PathBuf,u64)>{
     let id=Pid::from_u32(pid);
     let mut s=System::new();
     s.refresh_processes(ProcessesToUpdate::Some(&[id]),true);
@@ -47,13 +47,14 @@ pub fn review(input:&str,close:bool)->Result<String>{
     let pid=input.trim().parse::<u32>()?;
     let identity=identify(pid)?;
     let name=identity.0.file_name().ok_or("No filename")?.to_string_lossy().to_ascii_lowercase();
-    let permitted=matches!(name.as_str(),"chrome.exe"|"msedge.exe"|"firefox.exe"|"discord.exe"|"spotify.exe"|"steam.exe"|"notepad.exe");
+    let rule=policy(&crate::storage::open()?,&identity.0)?;
+    let permitted=supported(&name) && rule!="protect";
     let detail=format!("PID {pid}\n{}\nStarted at Unix time {}\n{}",identity.0.display(),identity.1,if permitted {"Eligible for a graceful window close."}else{"Protected from closure."});
     if !close{return Ok(detail)}
     if !permitted || identity.1==0 {return Err("Only supported desktop applications can be closed.".into())}
     if !crate::confirm(&format!("{detail}\nSave your work. Request closure of one visible window?")){return Ok("Canceled".into())}
-    if identify(pid)?!=identity{return Err("Identity changed. Closure canceled.".into())}
-    let mut request=Request{pid,sent:false};
+    if policy(&crate::storage::open()?,&identity.0)?=="protect" || identify(pid)?!=identity{return Err("Identity changed. Closure canceled.".into())}
+    let mut request=Request{pid,sent:false,probe:false};
     unsafe{EnumWindows(Some(close_window),&mut request as *mut Request as isize);}
     Ok(if request.sent{"Close request sent. The application may still be running."}else{"No eligible visible window. Nothing was closed."}.into())
 }
@@ -80,5 +81,82 @@ pub fn trim_self()->Result<String>{
     match (before,after){
         (Some(a),Some(b))=>Ok(format!("SaTzCore working set\nBefore   {a} MiB\nAfter   {b} MiB\nThis is a temporary change. No other process was trimmed.")),
         _=>Ok("Windows accepted the request. Counters unavailable.".into())
+    }
+}
+
+fn supported(name:&str)->bool{
+    matches!(name,"chrome.exe"|"msedge.exe"|"firefox.exe"|"discord.exe"|"spotify.exe"|"steam.exe"|"notepad.exe")
+}
+fn preference(path:&std::path::Path)->String{
+    format!("close:{}",path.to_string_lossy().to_ascii_lowercase())
+}
+
+pub fn rule(pid:&str,policy:&str)->Result<String>{
+    let identity=identify(pid.trim().parse()?)?;
+    let name=identity.0.file_name().ok_or("No filename")?.to_string_lossy().to_ascii_lowercase();
+    if policy=="review" && !supported(&name){return Err("This application cannot join a batch close plan.".into())}
+    let meaning=if policy=="review"{"Offer this application in future Boost reviews"}else{"Protect this application from all close requests"};
+    if !crate::confirm(&format!("{meaning}?\n{}",identity.0.display())){return Ok("Canceled".into())}
+    crate::storage::open()?.execute("INSERT OR REPLACE INTO preferences(name,value) VALUES(?1,?2)",rusqlite::params![preference(&identity.0),policy])?;
+    Ok(format!("{meaning}\n{}",identity.0.display()))
+}
+
+fn policy(db:&rusqlite::Connection,path:&std::path::Path)->Result<String>{
+    use rusqlite::OptionalExtension;
+    Ok(db.query_row("SELECT value FROM preferences WHERE name=?1",[preference(path)],|r|r.get::<_,String>(0)).optional()?.unwrap_or_else(||"ask".to_string()))
+}
+
+pub fn boost()->Result<String>{
+    let db=crate::storage::open()?;
+    let mut sys=System::new();
+    sys.refresh_processes(ProcessesToUpdate::All,true);
+    let mut targets=Vec::new();
+    let mut summary=String::new();
+    for p in sys.processes().values(){
+        if !supported(&p.name().to_string_lossy().to_ascii_lowercase()) || p.start_time()==0 {continue}
+        let Some(path)=p.exe().and_then(|s|s.canonicalize().ok()) else{continue};
+        if policy(&db,&path)?!="review"{continue}
+        let pid=p.pid().as_u32();
+        let mut probe=Request{pid,sent:false,probe:true};
+        unsafe{EnumWindows(Some(close_window),&mut probe as *mut Request as isize);}
+        if !probe.sent{continue}
+        summary+=&format!("\nPID {pid}    {} MiB    {}",p.memory()>>20,path.display());
+        targets.push((pid,(path,p.start_time())));
+        if targets.len()>=10{break}
+    }
+    let mut count=0;
+    let before=crate::counters::read().1;
+    let mut message="No matching windows. Use Processes → Add to Boost with an eligible PID first.".to_string();
+    if !targets.is_empty(){
+        if !crate::confirm(&format!("Request one window close per listed process? Save your work. Closing windows cannot be undone.\n{summary}")){return Ok("Canceled. No close requests sent.".into())}
+        for (pid,expected) in targets{
+            if policy(&db,&expected.0)!="review" || identify(pid).ok()!=Some(expected){continue}
+            let mut req=Request{pid,sent:false,probe:false};
+            unsafe{EnumWindows(Some(close_window),&mut req as *mut Request as isize);}
+            if req.sent{count+=1}
+        }
+        message=format!("Sent {count} graceful close requests. Apps may still be running.");
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    if let (Some((a,_)),Some((b,_)))=(before,crate::counters::read().1){
+        message+=&format!("\nSystem RAM used before / after: {} / {} MiB. Other activity also affects this change.",a>>20,b>>20);
+    }
+    crate::storage::log("optimization",&message)?;
+    Ok(format!("{message}\n\n{}\n\n{}",crate::files::junk()?,list(false)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn protection_wins(){
+        let db=rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../schema.sql")).unwrap();
+        let path=std::path::Path::new("C:/Apps/Chrome.exe");
+        assert_eq!(policy(&db,path).unwrap(),"ask");
+        for state in ["review","protect"]{
+            db.execute("INSERT OR REPLACE INTO preferences VALUES(?1,?2)",rusqlite::params![preference(path),state]).unwrap();
+            assert_eq!(policy(&db,path).unwrap(),state);
+        }
+        for name in ["explorer.exe","svchost.exe","unknown.exe","valorant.exe","msmpeng.exe"]{assert!(!supported(name))}
     }
 }

@@ -92,6 +92,7 @@ pub fn junk()->Result<String>{
 }
 
 pub fn frames(path:&Path,target:f64)->Result<String>{
+    if fs::metadata(path)?.len()>128<<20 {return Err("Capture exceeds the 128 MiB analysis limit. Split it before importing.".into())}
     let mut csv=csv::Reader::from_reader(File::open(path)?.take(128<<20));
     let headers=csv.headers()?.clone();
     let col=headers.iter().position(|h|matches!(h.trim_start_matches('\u{feff}'),"MsBetweenPresents"|"msBetweenPresents"|"FrameTime"|"FrameTimeMs")).ok_or("Need a PresentMon frame-time column in ms")?;
@@ -137,15 +138,57 @@ pub fn signature(path:&Path)->Result<String>{
     Ok(format!("{}\n{}\nA valid signature alone does not establish file safety.",path.display(),String::from_utf8_lossy(&out.stdout)))
 }
 
-pub fn yara()->Result<String>{
+pub fn yara(path:&Path)->Result<String>{
     let base=PathBuf::from(std::env::var_os("ProgramFiles").ok_or("Program Files unavailable")?).join("YARA");
     let exe=base.join("yara64.exe");
     let rules=base.join("rules.yar");
     if !exe.is_file() || !rules.is_file(){return Err(format!("Requires yara64.exe and trusted rules.yar in {}. No scan ran.",base.display()).into())}
-    let path=rfd::FileDialog::new().pick_file().ok_or("Canceled")?;
+
     let out=std::process::Command::new(exe).current_dir(&base).creation_flags(0x08000000)
         .args(["-a","60"]).arg(rules).arg(path).output()?;
     if !out.status.success(){return Err(format!("Rules scan failed: {}",String::from_utf8_lossy(&out.stderr)).into())}
     Ok(if out.stdout.is_empty(){"No matching rules in the selected rule set. Coverage is limited.".into()}
         else{format!("Review matching rules\n{}",String::from_utf8_lossy(&out.stdout))})
+}
+
+pub fn combined(path:&Path)->Result<String>{
+    if !path.is_file() || !regular(&fs::symlink_metadata(path)?) {return Err("Select a regular file".into())}
+    if !crate::confirm(&format!("Analyze {} with installed Defender, ClamAV and YARA? No automatic uploads by SaTzCore. Windows protection and sample policies apply. Engines may be unavailable.",path.display())){
+        return Ok("Canceled".into())
+    }
+    let hash=digest(path)?;
+    let mut report=format!("{}\nSHA-256   {hash}\nReview each engine separately. Missing results do not establish safety.",path.display());
+    let mut completed=0;
+    for (name,test) in [("Defender",0),("ClamAV",1),("YARA",2),("Authenticode",3)]{
+        if digest(path)?!=hash{return Err("Selected file changed. Discard this report and rescan.".into())}
+        let result=match test {
+            0=>scan(path,"Defender"),
+            1=>scan(path,"ClamAV scan"),
+            2=>yara(path),
+            _=>signature(path)
+        };
+        report+=&format!("\n\n━━ {name}\n");
+        match result {
+            Ok(detail)=>{if test<3{completed+=1} report+=&detail},
+            Err(e)=>report+=&format!("Unavailable or incomplete: {e}")
+        }
+    }
+    if digest(path)?!=hash{return Err("File changed while scanning. Discard this report.".into())}
+    if completed==0 {report.push_str("\n\nInconclusive. No scanner returned a result.")}
+    crate::storage::log("scan",&format!("Manual scan   {completed} of 3 engines returned reports. Results require review."))?;
+    Ok(report)
+}
+
+#[cfg(test)]
+mod audit_tests{
+    #[test]
+    fn folder_inventory_and_duplicates(){
+        let dir=std::env::temp_dir().join(format!("satzcore-dups-{}",std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        for name in ["a","b"]{std::fs::write(dir.join(name),b"same").unwrap()}
+        assert!(super::inspect(&dir,true).unwrap().contains("1 candidate pairs"));
+        assert!(super::inspect(&dir,false).unwrap().contains("2 files"));
+        for name in ["a","b"]{std::fs::remove_file(dir.join(name)).unwrap()}
+        std::fs::remove_dir(dir).unwrap();
+    }
 }

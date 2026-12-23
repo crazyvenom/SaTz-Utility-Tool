@@ -39,8 +39,10 @@ The build is unsigned. Verify its source and the artifact before running. No pai
 
 ## What the controls do
 
-- **Record session** records CPU, GPU where available and peak RAM in a local summary. No audio, screen or game capture. Select Gaming to import a single-process PresentMon CSV for separate frame timing analysis.
-- **Boost My PC**, **Clean RAM** and **Clean Junk** start reviews. They do not indiscriminately flush memory or delete files. Review an eligible PID before requesting a graceful close.
+- **Record session** records CPU, GPU where available and peak RAM in a local summary. No audio, screen or game capture. Select Gaming to enter a renderer PID and capture 60 seconds using the optional [PresentMon console](https://github.com/GameTechDev/PresentMon) installed at Program Files/PresentMon/PresentMon.exe, or import a single-process PresentMon CSV for separate frame timing analysis.
+- **Clean RAM** opens a memory review. **Trim SaTzCore** reduces this utility’s own working set on request. **Clean Junk** estimates eligible files. Windows Disk Cleanup handles the removal prompt.
+- **Boost My PC** reviews desktop apps you add by process ID on the Processes page. Rules apply to the executable path. Review the list before sending graceful window-close requests. **Protect PID** removes that path from future batches. No forced termination.
+- **Multi-engine file** combines individual engine reports and signature information. Review every reported error. An unavailable or failed scan is inconclusive.
 - **Virus Scan** requests a Defender custom scan without remediation. Existing Windows protection and cloud policies act independently. Confirm before scanning private material. Optional ClamAV requires ClamAV/clamscan.exe in Program Files with current definitions. YARA requires YARA/yara64.exe and trusted YARA/rules.yar there. Engines and definitions are not bundled. The VirusTotal button offers a browser lookup by file hash only.
 - **Local AI** requires an existing Ollama service on loopback port 11434 with llama3.2. Only the question you enter is sent. Do not include credentials.
 - **Network test** requests permission for eight connections to 1.1.1.1 port 443. Connection timings are distinct from game latency.

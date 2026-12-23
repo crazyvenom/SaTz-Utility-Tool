@@ -53,3 +53,55 @@ pub fn memory()->Result<String>{
     crate::storage::log("benchmark",&result)?;
     Ok(result)
 }
+
+pub fn timed_capture(arg:&str,target:f64)->Result<String>{
+    let pid=arg.trim().parse::<u32>().map_err(|_|"Enter the game or emulator renderer PID from Processes first.")?;
+    if pid==0 || pid==std::process::id(){return Err("Choose the game process.".into())}
+    let tool=std::path::PathBuf::from(std::env::var_os("ProgramFiles").ok_or("Program Files unavailable")?).join(r"PresentMon\PresentMon.exe");
+    if !tool.is_file(){return Err("Install the official PresentMon console tool as Program Files / PresentMon / PresentMon.exe. You can also use CSV import.".into())}
+    let identity=crate::process::identify(pid)?;
+    if !crate::confirm(&format!("Capture 60 seconds of host presentation times for PID {pid}?\n{}\nTarget {target} FPS. SaTzCore will wait for capture to finish. The summary is saved locally.",identity.0.display())){
+        return Ok("Canceled".into())
+    }
+    if crate::process::identify(pid)?!=identity{return Err("Process changed. Capture canceled.".into())}
+    let dir=crate::storage::directory();
+    std::fs::create_dir_all(&dir)?;
+    let capture=dir.join(format!("capture-{}-{}",pid,std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos()));
+    std::fs::create_dir(&capture)?;
+    let path=capture.join("frames.csv");
+    use std::os::windows::process::CommandExt;
+    let result=(||->Result<String>{
+        let mut child=std::process::Command::new(&tool).current_dir(crate::system::dir())
+            .creation_flags(0x08000000).arg("--process_id").arg(pid.to_string())
+            .args(["--timed","60","--terminate_after_timed","--v1_metrics","--no_console_stats","--output_file"])
+            .arg(&path).spawn()?;
+        let start=Instant::now();
+        loop{
+            if let Some(exit)=child.try_wait()?{
+                if !exit.success(){return Err(format!("PresentMon failed ({exit}). Check session permissions and console tool version.").into())}
+                break
+            }
+            if start.elapsed()>Duration::from_secs(85){
+                child.kill()?;
+                child.wait()?;
+                return Err("Timed capture did not finish. No benchmark recorded.".into())
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        crate::files::frames(&path,target)
+    })();
+    if result.is_ok(){
+        let _=std::fs::remove_file(&path);
+        let _=std::fs::remove_dir(&capture);
+    }else if path.exists(){
+        return Err(format!("{}\nReview incomplete capture at {}",result.unwrap_err(),path.display()).into())
+    }
+    result
+}
+
+#[cfg(test)] mod tests{
+    #[test] fn invalid_target_is_rejected_before_launch(){
+        assert!(super::timed_capture("0",400.).is_err());
+        assert!(super::timed_capture("not a PID",120.).is_err());
+    }
+}

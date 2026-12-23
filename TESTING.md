@@ -17,3 +17,7 @@ Run cargo test --all-targets and cargo build --release on Windows. Run python te
 | Delivery | Verify both packages on fresh Windows 10 x64 VM. Test upgrade, cancel and uninstall. | Preserve preferences and recoverable data. No unsigned automatic installation. |
 
 Use disposable fixtures for write tests. Run benchmark comparisons only after safety checks. No live malware or destructive testing on the personal PC.
+
+## Automated coverage
+
+The workflow runs release-mode Rust tests, creates a real Slint window with software rendering, checks CPU and RAM acquisition, exercises recording and local history, then visits all eight panels. It repeats this for the portable directory and a temporary installation. The workflow also runs the HTML preview tests independently. These tests do not perform an actual close request, scan personal files, change Windows power plans or exercise physical NVIDIA hardware.

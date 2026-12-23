@@ -72,3 +72,14 @@ pub fn updates()->Result<String>{
         Some(t)=>format!("Latest stable: {t}    Installed: {}",env!("CARGO_PKG_VERSION"))
     })
 }
+
+#[cfg(test)]
+mod tests{
+    #[test] fn windows_tools_are_resolved_from_system32(){
+        assert!(super::dir().is_absolute());
+        assert!(super::dir().join("powercfg.exe").is_file());
+        assert!(super::dir().join(r"WindowsPowerShell\v1.0\powershell.exe").is_file());
+        let answer=super::powershell("Write-Output 'SaTzCore'").unwrap();
+        assert_eq!(answer,"SaTzCore");
+    }
+}

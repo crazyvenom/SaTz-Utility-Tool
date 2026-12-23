@@ -148,7 +148,7 @@ fn run()->Result<(),slint::PlatformError>{
         }
         let arg=if action=="Save report"{ui.get_report()}else{ui.get_argument()}.to_string();
         ui.set_busy(true);
-        ui.set_status("Working   •   Waiting for the selected task".into());
+        ui.set_status(if action.starts_with("Capture "){ "PresentMon   •   60-second frame capture" }else{"Working   •   Waiting for the selected task"}.into());
         ui.set_report("Collecting results…".into());
         let target=ui.as_weak();
         std::thread::spawn(move ||{
@@ -214,7 +214,7 @@ fn run()->Result<(),slint::PlatformError>{
         let weak=ui.as_weak();
         Timer::single_shot(Duration::from_secs(3),move ||{
             let ui=weak.upgrade().unwrap();
-            assert_ne!(ui.get_cpu().as_str(),"Sampling");
+            assert!(ui.get_cpu().contains('%'));
             assert!(ui.get_ram().contains("GiB"));
             ui.invoke_capture();
             assert!(ui.get_recording());
