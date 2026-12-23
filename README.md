@@ -30,7 +30,7 @@ The app runs with your current permissions. Use a standard account. The High Per
 
 ## Distribution
 
-[Actions](https://github.com/crazyvenom/SaTz-Utility-Tool/actions) tests an unsigned per-user installer and portable package on a hosted Windows runner. A designated private test run creates an unpublished draft for repository maintainers. See [private testing](PRIVATE_TEST.md). No public executable release is enabled. Update discovery checks GitHub for stable releases on launch. No automatic download or installation is enabled.
+[Actions](https://github.com/crazyvenom/SaTz-Utility-Tool/actions) tests an unsigned per-user installer and portable package on a hosted Windows runner. A designated private test run created an unpublished draft for repository maintainers. See [private testing](PRIVATE_TEST.md). No public executable release is enabled. Update discovery checks GitHub for stable releases on launch. No automatic download or installation is enabled.
 
 ## What the controls do
 

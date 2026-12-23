@@ -39,3 +39,9 @@ Public distribution stays on hold until the feature work is complete and the own
 3. With the app idle record the original power plan. Toggle Gaming Mode manually and confirm the plan after exit. Test cancellation, an unsupported plan, and externally changed settings on a disposable VM first.
 4. Follow [the benchmark protocol](PERFORMANCE.md). Gaming → Private trials explains the six CSV files. Select Valorant or MuMu and use Trial results outside Gaming Mode. Keep the two game sets in different folders. Use the same display refresh for the whole set. Repeat after any display upgrade.
 5. Review results locally. Record crashes, missing readings, regressions and unresolved recovery issues before considering release. Approval is a separate step. Do not publish reports from the PC.
+
+### Private build 0.9.0-private.1
+
+The [Windows validation run](https://github.com/crazyvenom/SaTz-Utility-Tool/actions/runs/51377650628) for commit ec96cd2489193e33b5f4fc72345ed42f0719bcbc passed both jobs. The release-mode Rust suite contains 45 tests. It covers worker shutdown using a live helper with a delayed write, non-overwriting trial export and profile separation. The delivery step checked the asset lengths and GitHub digests. The unpublished draft includes the dependency lockfile. Routine CI has returned to read-only repository contents and does not distribute binaries.
+
+The test machine was a hosted Windows Server 2022 runner. Live gameplay, external scanner verdicts, driver changes and repairs were not tested on the target Windows 10 PC. The [remaining gates](ROADMAP.md) still apply.
