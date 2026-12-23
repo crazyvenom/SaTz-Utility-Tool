@@ -3,10 +3,20 @@ use std::path::PathBuf;
 
 pub fn directory() -> PathBuf {
     let folder=std::env::current_exe().expect("executable path").parent().unwrap().to_owned();
-    if folder.join("portable.flag").is_file() {folder.join("data")}
+    if folder.join("portable.flag").is_file() {
+        if std::env::args().any(|s|s=="--smoke-test"){folder.join(local().file_name().unwrap())}else{folder.join("data")}
+    }
     else {local()}
 }
 pub fn local()->PathBuf {
+    if std::env::args().any(|s|s=="--smoke-test"){
+        static TEMP:std::sync::OnceLock<PathBuf>=std::sync::OnceLock::new();
+        return TEMP.get_or_init(||{
+            let folder=std::env::temp_dir().join(format!("SaTzCore-test-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+            std::fs::create_dir(&folder).unwrap();
+            folder
+        }).clone()
+    }
     PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("Windows user profile")).join("SaTzCore")
 }
 pub fn read_only()->rusqlite::Result<Connection>{Connection::open_with_flags(directory().join("history.sqlite"),rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)}
@@ -60,5 +70,41 @@ mod tests{
         db.execute_batch(include_str!("../schema.sql")).unwrap();
         assert!(db.execute("UPDATE retention SET days=0",[]).is_err());
         assert_eq!(db.query_row("SELECT days FROM retention WHERE category='session'",[],|r|r.get::<_,i32>(0)).unwrap(),30);
+    }
+}
+
+pub type Sample=(u64,Option<f64>,Option<f64>,Option<u64>);
+pub fn store_session(db:&mut Connection,summary:&str,samples:&[Sample])->rusqlite::Result<()>{
+    let tx=db.transaction()?;
+    tx.execute("INSERT INTO history(category,recorded,summary) VALUES('session',unixepoch(),?1)",[summary])?;
+    let id=tx.last_insert_rowid();
+    {
+        let mut stmt=tx.prepare("INSERT INTO measurements VALUES(?1,?2,?3,?4,?5)")?;
+        for (t,cpu,gpu,ram) in samples {stmt.execute(params![id,t,cpu,gpu,ram])?;}
+    }
+    tx.commit()
+}
+pub fn export_samples()->crate::system::Result<String>{
+    let db=open()?;
+    let mut q=db.prepare("SELECT elapsed_ms,cpu,gpu,ram_mib FROM measurements WHERE session=(SELECT max(session) FROM measurements) ORDER BY elapsed_ms")?;
+    let rows=q.query_map([],|r|Ok((r.get::<_,u64>(0)?,r.get::<_,Option<f64>>(1)?,r.get::<_,Option<f64>>(2)?,r.get::<_,Option<u64>>(3)?)))?;
+    let path=rfd::FileDialog::new().set_file_name("SaTzCore-session.csv").save_file().ok_or("Canceled")?;
+    let mut writer=csv::Writer::from_writer(std::fs::File::create_new(path)?);
+    writer.write_record(["elapsed_ms","cpu_percent","gpu_percent","used_ram_mib"])?;
+    let mut n=0;
+    for row in rows{writer.serialize(row?)?;n+=1;}
+    writer.flush()?;
+    Ok(format!("Exported {n} samples from the most recent nonempty session. Blank readings are unavailable."))
+}
+#[cfg(test)] mod series_tests{
+    use super::*;
+    #[test] fn deletion_cascades(){
+        let mut db=Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../schema.sql")).unwrap();
+        store_session(&mut db,"test",&[(0,Some(10.),None,Some(300)),(1000,None,Some(3.),None)]).unwrap();
+        let count=||db.query_row("SELECT count(*) FROM measurements",[],|r|r.get::<_,usize>(0)).unwrap();
+        assert_eq!(count(),2);
+        db.execute("DELETE FROM history",[]).unwrap();
+        assert_eq!(count(),0);
     }
 }

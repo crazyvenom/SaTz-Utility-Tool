@@ -57,6 +57,8 @@ struct Capture{
     cpu:satzcore::Session,
     gpu:satzcore::Session,
     peak:u64,
+    samples:Vec<storage::Sample>,
+    profile:String,
     start:Option<Instant>
 }
 impl Capture {
@@ -66,8 +68,8 @@ impl Capture {
 }
 fn finish(capture:&RefCell<Option<Capture>>)->String{
     if let Some(c)=capture.borrow_mut().take(){
-        let text=c.summary();
-        if let Err(e)=storage::log("session",&text){return format!("Save failed: {e}\n{text}")}
+        let text=format!("{}   •   {}\n{} samples retained (up to 12 hours)",c.profile,c.summary(),c.samples.len());
+        if let Err(e)=storage::open().and_then(|mut db|storage::store_session(&mut db,&text,&c.samples)){return format!("Save failed: {e}\n{text}")}
         return text
     }
     "No active recording".into()
@@ -168,7 +170,7 @@ fn run()->Result<(),slint::PlatformError>{
             ui.set_report(report.into());
             ui.set_status("Recording stopped".into());
         }else{
-            recorder.replace(Some(Capture{start:Some(Instant::now()),..Default::default()}));
+            recorder.replace(Some(Capture{profile:ui.get_profile().to_string(),start:Some(Instant::now()),..Default::default()}));
             ui.set_recording(true);
             ui.set_status("Recording CPU, GPU and RAM   •   No screen capture".into());
         }
@@ -225,7 +227,8 @@ fn run()->Result<(),slint::PlatformError>{
         if let Some(ui)=weak.upgrade(){
             if ui.get_busy(){ui.set_status("Finish the current operation or close its dialog first.".into());return slint::CloseRequestResponse::KeepWindowShown}
             if !recover(&ui) && !confirm("Recovery is incomplete. Leave the record for next launch and exit?"){return slint::CloseRequestResponse::KeepWindowShown}
-            let _=finish(&active);
+            let message=finish(&active);
+            if message.starts_with("Save failed"){rfd::MessageDialog::new().set_title("Session was not saved").set_description(&message).show();}
         }
         slint::CloseRequestResponse::HideWindow
     });
@@ -272,6 +275,10 @@ fn run()->Result<(),slint::PlatformError>{
             }
         }else if !ui.get_recording(){spike_start=None;}
         if let Some(c)=capture.borrow_mut().as_mut(){
+            if c.samples.len()<43200 {
+                let elapsed=c.start.map(|t|t.elapsed().as_millis() as u64).unwrap_or(0);
+                c.samples.push((elapsed,cpu,gpu,mem.map(|(used,_)|used>>20)));
+            }
             if let Some(x)=cpu{c.cpu.push(x)}
             if let Some(x)=gpu{c.gpu.push(x)}
             if let Some((n,_))=mem{c.peak=c.peak.max(n)}
@@ -297,12 +304,16 @@ fn run()->Result<(),slint::PlatformError>{
             assert!(ui.get_ram().contains("GiB"));
             ui.invoke_capture();
             assert!(ui.get_recording());
+            Timer::single_shot(Duration::from_secs(3),move ||{
             ui.invoke_capture();
             assert!(!ui.get_recording());
+            let db=storage::read_only().unwrap();
+            assert!(db.query_row("SELECT count(*) FROM measurements",[],|r|r.get::<_,i64>(0)).unwrap()>0);
             for i in 0..8{navigate(&ui,i);assert_eq!(ui.get_page(),i);}
             assert!(storage::history().unwrap().contains("session"));
             assert!(power::restore().is_ok());
             ui.hide().unwrap()
+            });
         });
     }
     ui.run()

@@ -2,13 +2,13 @@ use crate::{maintenance,vault,preferences::Prefs,preferences,insights,files,syst
 use rfd::FileDialog;
 pub const PAGES:&[(&str,&[&str])]=&[
     ("Maximum Gaming",&[]),
-    ("Start Gaming Mode manually. Recording measures system load. Enter the renderer PID for a 60-second PresentMon capture or import a single-process CSV.",&["Capture Valorant","Profile settings","Capture profile","Compare sessions","Recording mode","Load insights","Capture MuMu","Import Valorant CSV","Import MuMu CSV","Session history","Power plans","Power options","Game settings","Graphics settings","CPU benchmark","Network test"]),
+    ("Start Gaming Mode manually. Recording measures system load. Enter the renderer PID for a 60-second PresentMon capture or import a single-process CSV.",&["Capture Valorant","Profile settings","Capture profile","Compare sessions","Export samples","Recording mode","Load insights","Capture MuMu","Import Valorant CSV","Import MuMu CSV","Session history","Power plans","Power options","Game settings","Graphics settings","CPU benchmark","Network test"]),
     ("Review normalized CPU load and memory use. Enter a PID from the table for Review, Scan, Protect or Close. Only supported desktop apps accept close requests.",&["CPU usage","Scan PID","Memory mode","Memory threshold","Startup review","Boot history","Load insights","RAM usage","Trim SaTzCore","Add to Boost","Protect PID","Review PID","Request close","Startup entries","Startup settings","Scheduled tasks","Services"]),
     ("Select a local file or folder. Quarantine supports top-level Downloads and Desktop files up to 64 MiB. Enter the ID from Recovery log to restore. Scans are manual. Windows Security can act independently. No automatic file uploads.",&["Virus Scan","Scan PID","Lookup privacy","Quarantine","Recovery log","Restore item","Multi-engine file","Scan folder","ClamAV file","ClamAV folder","File fingerprint","VirusTotal hash","File signature","YARA file","Defender status","Threat history","Windows Security"]),
-    ("Clean Junk estimates files. Review cleanup moves selected old .tmp files into encrypted recovery. Type an exact WinGet package ID for upgrades or removal.",&["Clean Junk","Review cleanup","Recovery log","Restore cleanup","Storage map","Debloat review","Software updates","Upgrade by ID","Uninstall by ID","Disk Cleanup","Storage settings","Largest files","Duplicate files","Drives","Drive health","Optimize drives","Software inventory","Store apps","Uninstall apps"]),
+    ("Clean Junk estimates files. Review cleanup moves selected old .tmp files into encrypted recovery. Enter up to 10 comma-separated WinGet IDs for individual approvals.",&["Clean Junk","Review cleanup","Recovery log","Restore cleanup","Storage map","Debloat review","Software updates","Upgrade by ID","Uninstall by ID","Exclude update","Allow update","Update exclusions","Disk Cleanup","Storage settings","Largest files","Duplicate files","Drives","Drive health","Optimize drives","Software inventory","Store apps","Uninstall apps"]),
     ("Choose a report. Missing sensors are left unavailable.",&["System info","Network activity","Driver backup","Driver rollback","Load insights","Self usage","NVIDIA sensors","Drivers","Device problems","Windows Update","Drives","Drive health","Network","Network settings","Power plans"]),
     ("Compare benchmark history or review system errors. Local AI sends only your typed question to Ollama on this PC.",&["Boost My PC","Boost settings","Multi-core CPU","Storage benchmark","Verify Windows","Repair Windows","Restore point","Privacy review","Software updates","Upgrade by ID","Uninstall by ID","CPU benchmark","Session history","Network test","Windows errors","App crashes","Restore points","Privacy controls","Local AI","Memory benchmark","Windows Update","Uninstall apps","Optimize drives"]),
-    ("Select a setting to cycle values. Use Recovery log to find IDs. Select an interval and enter days from 1 to 3650. Shortening a retention period expires old data on the next database open.",&["Storage policy","Maintenance","Reminders","Profile settings","Target FPS","Power behavior","Recording mode","Boost settings","Memory mode","Memory threshold","Polling interval","Show charts","Lookup privacy","Recovery log","Restore item","Restore cleanup","Reduce menu motion","Undo menu motion","Reduce window motion","Undo window motion","Session days","Benchmark days","Export settings","Import settings","Recovery","Check updates","Session history","Privacy controls","Startup settings"])
+    ("Select a setting to cycle values. Use Recovery log to find IDs. Select an interval and enter days from 1 to 3650. Shortening a retention period expires old data on the next database open.",&["Storage policy","Maintenance","Reminders","Profile settings","Target FPS","Power behavior","Recording mode","Boost settings","Memory mode","Memory threshold","Polling interval","Show charts","Lookup privacy","Recovery log","Restore item","Restore cleanup","Reduce menu motion","Undo menu motion","Reduce window motion","Undo window motion","Session days","Benchmark days","Sensor days","Diagnostic days","Scan days","Optimization days","Export settings","Import settings","Recovery","Check updates","Session history","Privacy controls","Startup settings"])
 ];
 fn pick(folder:bool)->Result<std::path::PathBuf>{
     let p=if folder{FileDialog::new().pick_folder()}else{FileDialog::new().pick_file()};
@@ -32,6 +32,7 @@ pub fn run(name:&str,arg:&str)->Result<String>{
             let tasks=preferences::due(&storage::open()?)?;
             Ok(if tasks.is_empty(){"No maintenance reminders due.".into()}else{tasks.join("\n")})
         }
+        "Export samples"=>storage::export_samples(),
         "Compare sessions"=>insights::recent(),
         "Load insights"=>Err("Open the live dashboard to read observations".into()),
         "Capture profile"=>bench::timed_capture(arg,Prefs::load()?.target()),
@@ -51,7 +52,8 @@ pub fn run(name:&str,arg:&str)->Result<String>{
             if process::identify(pid)?!=target{return Err("Stale process.".into())}
             files::combined(&target.0)
         },
-        "Upgrade by ID"|"Uninstall by ID"=>maintenance::software(arg,name=="Uninstall by ID"),
+        "Upgrade by ID"|"Uninstall by ID"=>maintenance::batch(arg,name=="Uninstall by ID"),
+        "Exclude update"|"Allow update"|"Update exclusions"=>maintenance::exclusions(name,arg),
         "Network activity"|"Startup review"|"Boot history"|"Driver backup"|"Driver rollback"|
         "Verify Windows"|"Repair Windows"|"Privacy review"|"Restore point"|"Software updates"|"Debloat review"=>maintenance::run(name),
         "Add to Boost"=>process::rule(arg,"review"),
@@ -87,10 +89,10 @@ pub fn run(name:&str,arg:&str)->Result<String>{
         "Import Valorant CSV"|"Import MuMu CSV"=>files::frames(&pick(false)?,if name.contains("Valorant"){400.}else{120.}),
         "Session history"=>Ok(storage::history()?),
         "Storage policy"=>Ok(format!("{}\n{}\nRetention in days\n{}",storage::directory().display(),Prefs::load()?.show(),storage::settings()?)),
-        "Session days"|"Benchmark days"=>{
+        "Session days"|"Benchmark days"|"Sensor days"|"Diagnostic days"|"Scan days"|"Optimization days"=>{
             let days=arg.trim().parse::<u32>()?;
             if confirm("Save the new retention period? Expired records will be removed on next access."){
-                storage::update([((if name.starts_with("Session") {"session"} else {"benchmark"}).to_string(),days)].into())?;
+                storage::update([((match name{"Session days"=>"session","Benchmark days"=>"benchmark","Sensor days"=>"sensors","Diagnostic days"=>"diagnostics","Scan days"=>"scan",_=>"optimization"}).to_string(),days)].into())?;
             }
             storage::settings()
         }

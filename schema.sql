@@ -18,3 +18,12 @@ CREATE TABLE IF NOT EXISTS preferences (
  value TEXT NOT NULL
 );
 COMMIT;
+
+CREATE TABLE IF NOT EXISTS measurements(
+  session INTEGER NOT NULL REFERENCES history(id) ON DELETE CASCADE,
+  elapsed_ms INTEGER NOT NULL,
+  cpu REAL,
+  gpu REAL,
+  ram_mib INTEGER,
+  PRIMARY KEY(session,elapsed_ms)
+);

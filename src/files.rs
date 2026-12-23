@@ -57,7 +57,7 @@ pub fn scan(path:&Path,engine:&str)->Result<String>{
     let folder=PathBuf::from(std::env::var_os("ProgramFiles").ok_or("Program Files unavailable")?);
     if !path.is_absolute() || !regular(&fs::symlink_metadata(path)?) {return Err("Select a local file or directory".into())}
     let (exe,args)=match engine {
-        "ClamAV scan"=>(folder.join(r"ClamAV\clamscan.exe"),vec!["--recursive","--infected"]),
+        "ClamAV scan"=>(folder.join(r"ClamAV\clamscan.exe"),vec!["--recursive","--infected","--max-files=1000","--max-recursion=12","--max-filesize=128M","--max-scansize=256M","--alert-exceeds-max=yes","--follow-dir-symlinks=0","--follow-file-symlinks=0"]),
         _=>(folder.join(r"Windows Defender\MpCmdRun.exe"),vec!["-Scan","-ScanType","3","-DisableRemediation","-File"])
     };
     if !exe.is_file(){return Err(format!("Engine unavailable at {}. No scan ran.",exe.display()).into())}
@@ -70,7 +70,20 @@ pub fn scan(path:&Path,engine:&str)->Result<String>{
         (_,Some(2))=>"Possible detection or incomplete scan. Review the engine report.",
         _=>"Scan inconclusive. Check Windows Security and engine availability."
     };
-    Ok(format!("{}\n{}\n{}\n{}\n{}",path.display(),text,out.status,String::from_utf8_lossy(&out.stdout),String::from_utf8_lossy(&out.stderr)))
+    let detail=format!("{}\n{}\n{}\n{}\n{}",path.display(),text,out.status,String::from_utf8_lossy(&out.stdout),String::from_utf8_lossy(&out.stderr));
+    if !completed(engine,out.status.code()){return Err(detail.into())}
+    Ok(detail)
+}
+fn completed(engine:&str,code:Option<i32>)->bool{
+    code==Some(0) || (engine=="ClamAV scan" && code==Some(1))
+}
+#[test] fn scanner_errors_are_inconclusive(){
+    assert!(completed("ClamAV scan",Some(1)));
+    assert!(completed("Defender",Some(0)));
+    for engine in ["ClamAV scan","Defender"]{
+        assert!(!completed(engine,None));
+        assert!(!completed(engine,Some(2)));
+    }
 }
 use std::os::windows::process::CommandExt;
 

@@ -10,3 +10,6 @@ CREATE TABLE IF NOT EXISTS changes (
  created INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS pending ON changes(temporary,phase,id);
+CREATE TABLE IF NOT EXISTS excluded_updates (
+ package TEXT PRIMARY KEY COLLATE NOCASE
+);

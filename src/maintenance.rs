@@ -76,13 +76,14 @@ pub fn run(action:&str)->Result<String>{
         _=>Err("Unsupported maintenance action".into())
     }
 }
-pub fn software(id:&str,remove:bool)->Result<String>{
+fn software(id:&str,remove:bool)->Result<String>{
     let id=id.trim();
     if !valid_id(id){return Err("Enter an exact package ID such as VideoLAN.VLC. Use Software updates or the installed software list first.".into())}
     let label=if remove{"Uninstall"}else{"Upgrade"};
     if !confirm(&format!("{label} {id} using WinGet? The installer can request administrator permission. Save your work. This action may be irreversible.")){return Ok("Canceled".into())}
     let exe=std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("Profile missing")?).join(r"Microsoft\WindowsApps\winget.exe");
     if !exe.is_file(){return Err("WinGet unavailable".into())}
+    plan(id,&storage::journal()?,remove)?;
     let result=std::process::Command::new(exe).current_dir(system::dir()).args([if remove{"uninstall"}else{"upgrade"},"--id",id,"--exact","--source","winget","--interactive"]).status()?;
     let report=format!("{label} {id}   •   {result}");
     storage::log("optimization",&report)?;
@@ -97,4 +98,50 @@ fn valid_id(id:&str)->bool{
     #[test] fn exact_ids(){for id in ["","--id","a..b","x.y && z","Microsoft.Windows","NVIDIA.Tool"]{assert!(!super::valid_id(id))}
         assert!(super::valid_id("VideoLAN.VLC"));
     }
+}
+
+fn plan(ids:&str,db:&rusqlite::Connection,remove:bool)->Result<Vec<String>>{
+    let mut batch:Vec<String>=Vec::new();
+    for id in ids.split(',').map(str::trim){
+        if !valid_id(id) || batch.len()>=10 || batch.iter().any(|s|s.eq_ignore_ascii_case(id)){
+            return Err("Use up to ten distinct, supported package IDs separated by commas.".into())
+        }
+        if !remove && db.query_row("SELECT EXISTS(SELECT 1 FROM excluded_updates WHERE package=?)",[id],|r|r.get::<_,bool>(0))?{
+            return Err(format!("{id} is excluded. No upgrades started.").into())
+        }
+        batch.push(id.into());
+    }
+    Ok(batch)
+}
+pub fn batch(ids:&str,remove:bool)->Result<String>{
+    let db=storage::journal()?;
+    let packages=plan(ids,&db,remove)?;
+    let mut reports=Vec::new();
+    for id in packages{
+        match software(&id,remove){
+            Ok(s) if s=="Canceled"=>{reports.push("Canceled. Remaining packages skipped.".into());break},
+            Ok(s)=>reports.push(s),
+            Err(e)=>{reports.push(format!("Stopped at {id}: {e}"));break}
+        }
+    }
+    Ok(reports.join("\n"))
+}
+pub fn exclusions(name:&str,arg:&str)->Result<String>{
+    let db=storage::journal()?;
+    if name!="Update exclusions"{
+        let id=arg.trim();
+        if !valid_id(id){return Err("Enter a single supported package ID.".into())}
+        if !confirm(&format!("{name} for {id} in SaTzCore? This does not change Windows Update.")){return Ok("Canceled".into())}
+        db.execute(if name=="Exclude update"{"INSERT OR IGNORE INTO excluded_updates VALUES(?)"}else{"DELETE FROM excluded_updates WHERE package=?"},[id])?;
+    }
+    let mut q=db.prepare("SELECT package FROM excluded_updates ORDER BY package")?;
+    let rows=q.query_map([],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(format!("{} exclusions for SaTzCore upgrades only. WinGet can still list them.\n{}",rows.len(),rows.join("\n")))
+}
+#[test] fn batch_protection(){
+    let db=rusqlite::Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("../journal.sql")).unwrap();
+    db.execute("INSERT INTO excluded_updates VALUES('Example.App')",[]).unwrap();
+    for arg in ["Example.One,example.app","x.y,X.Y","x.y,","x.y, Microsoft.System"]{assert!(plan(arg,&db,false).is_err())}
+    assert_eq!(plan("Example.One, Example.Two",&db,false).unwrap().len(),2);
 }
