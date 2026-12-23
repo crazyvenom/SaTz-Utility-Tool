@@ -1,88 +1,238 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+mod actions;
+mod bench;
 mod counters;
-use slint::{ComponentHandle, Timer, TimerMode};
-use std::{cell::RefCell, rc::Rc, time::Duration};
-use satzcore::Session;
+mod files;
+mod gpu;
+mod power;
+mod process;
+mod storage;
+mod system;
+mod ui;
 
-slint::slint! {
-    import { Button } from "std-widgets.slint";
-    component Metric inherits Rectangle {
-        in property <string> label;
-        in property <string> reading;
-        background: #112131;
-        border-radius: 10px;
-        VerticalLayout {
-            padding: 18px;
-            Text { text: root.label; color: #16e3fb; font-size: 16px; }
-            Text { text: root.reading; color: white; font-size: 22px; font-weight: 700; }
+use ui::Dashboard;
+use slint::{ComponentHandle,Timer,TimerMode,SharedPixelBuffer,Rgba8Pixel,Image};
+use std::{rc::Rc,cell::RefCell,collections::VecDeque,time::{Duration,Instant}};
+
+fn confirm(message:&str)->bool{
+    use rfd::{MessageDialog,MessageDialogResult,MessageButtons};
+    MessageDialog::new().set_title("SaTzCore • Review").set_description(message)
+        .set_buttons(MessageButtons::YesNo).show()==MessageDialogResult::Yes
+}
+fn navigate(ui:&Dashboard,index:i32){
+    let (intro,items)=actions::PAGES[index as usize];
+    ui.set_page(index);
+    ui.set_tools(Rc::new(slint::VecModel::from(items.iter().map(|s|slint::SharedString::from(*s)).collect::<Vec<_>>())).into());
+    ui.set_heading("Overview".into());
+    ui.set_report(intro.into());
+    ui.set_argument("".into());
+}
+fn graph(samples:&VecDeque<f64>,index:usize)->Image{
+    let mut pixels=SharedPixelBuffer::<Rgba8Pixel>::new(300,48);
+    let bytes=pixels.make_mut_bytes();
+    let color=[[0,144,255],[0,207,255],[0,240,218]][index];
+    for (i,v) in samples.iter().enumerate(){
+        let prev=if i==0{*v}else{samples[i-1]};
+        for dx in 0..5 {
+            let x=(60-samples.len()+i)*5+dx;
+            let y=46-((prev+(*v-prev)*(dx+1) as f64/5.).clamp(0.,100.)*0.44) as usize;
+            for j in y..48 {
+                let k=(300*j+x)*4;
+                bytes[k..k+3].copy_from_slice(&color);
+                bytes[k+3]=if j<y+2 {255} else {((48-j)*110/(48-y)) as u8};
+            }
         }
     }
-    export component Dashboard inherits Window {
-        title: "SaTzCore | Development";
-        background: #070f19;
-        preferred-width: 960px;
-        preferred-height: 520px;
-        in property <string> cpu: "Sampling";
-        in property <string> memory: "Sampling";
-        in property <string> report: "Start a recording to measure CPU load.";
-        in property <bool> capturing;
-        callback record();
-        VerticalLayout {
-            padding: 32px;
-            spacing: 18px;
-            Text { text: "SaTzCore     /     Dashboard"; color: #19e8fc; font-size: 20px; }
-            Text { text: "Maximum Gaming"; color: #f5faff; font-size: 38px; font-weight: 800; }
-            Text { text: "Read-only build   •   System tuning is disabled"; color: #adc3d7; }
-            HorizontalLayout {
-                spacing: 14px;
-                Metric { label: "CPU"; reading: root.cpu; }
-                Metric { label: "GPU"; reading: "Unavailable"; }
-                Metric { label: "RAM"; reading: root.memory; }
-            }
-            HorizontalLayout {
-                spacing: 22px;
-                Button {
-                    text: root.capturing ? "Stop recording" : "Record CPU session";
-                    clicked => { root.record(); }
-                }
-                Text { text: root.report; color: #e3f3ff; vertical-alignment: center; }
-            }
-            Text { text: "Local session only. Closing this window clears the summary."; color: #90a9c2; }
-        }
+    Image::from_rgba8(pixels)
+}
+#[derive(Default)]
+struct Capture{
+    cpu:satzcore::Session,
+    gpu:satzcore::Session,
+    peak:u64,
+    start:Option<Instant>
+}
+impl Capture {
+    fn summary(&self)->String{
+        format!("{}s  •  CPU {}\nGPU {}\nPeak used RAM {:.2} GiB",self.start.map(|i|i.elapsed().as_secs()).unwrap_or(0),self.cpu.summary(),self.gpu.summary().replace("CPU","GPU"),self.peak as f64/1073741824.)
     }
 }
-
-fn main() -> Result<(), slint::PlatformError> {
-    let window = Dashboard::new()?;
-    let active = Rc::new(RefCell::new(None::<Session>));
-    let hook = active.clone();
-    let weak = window.as_weak();
-    window.on_record(move || {
-        if let Some(ui) = weak.upgrade() {
-            let mut slot = hook.borrow_mut();
-            if let Some(done) = slot.take() {
-                ui.set_report(done.summary().into());
-            } else {
-                *slot = Some(Session::default());
-                ui.set_report("Waiting for samples".into());
+fn finish(capture:&RefCell<Option<Capture>>)->String{
+    if let Some(c)=capture.borrow_mut().take(){
+        let text=c.summary();
+        if let Err(e)=storage::log("session",&text){return format!("Save failed: {e}\n{text}")}
+        return text
+    }
+    "No active recording".into()
+}
+fn recover(ui:&Dashboard)->bool {
+    match power::restore(){
+        Ok(msg)=>{ui.set_gaming(false);ui.set_status(msg.into());true}
+        Err(e)=>{ui.set_status(format!("Recovery needs attention: {e}").into());false}
+    }
+}
+fn run()->Result<(),slint::PlatformError>{
+    let ui=Dashboard::new()?;
+    let artwork=image::load_from_memory(include_bytes!("../assets/dashboard.png")).expect("bundled artwork").into_rgba8();
+    ui.set_art(Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(artwork.as_raw(),artwork.width(),artwork.height())));
+    drop(artwork);
+    let gpu=Rc::new(gpu::Gpu::open());
+    let mut sys=sysinfo::System::new();
+    sys.refresh_cpu_all();
+    ui.set_processor(sys.cpus().first().map(|c|c.brand()).unwrap_or("CPU").into());
+    drop(sys);
+    if let Some(g)=gpu.as_ref(){ui.set_card(g.name.as_str().into())}
+    if recover(&ui){ui.set_status("Ready   •   Manual controls".into())}
+    if !std::env::args().any(|s|s=="--smoke-test"){
+        let target=ui.as_weak();
+        std::thread::spawn(move ||{
+            if let Ok(message)=system::updates(){
+                let _=target.upgrade_in_event_loop(move |ui|{
+                    if ui.get_status().starts_with("Ready"){ui.set_status(message.into())}
+                });
             }
-            ui.set_capturing(slot.is_some());
+        });
+    }
+    let capture=Rc::new(RefCell::new(None::<Capture>));
+    let weak=ui.as_weak();
+    ui.on_navigate(move |i|{
+        if let Some(ui)=weak.upgrade(){if !ui.get_busy(){navigate(&ui,i)}}
+    });
+    let weak=ui.as_weak();
+    ui.on_game(move ||{
+        let Some(ui)=weak.upgrade() else{return};
+        if ui.get_busy(){return}
+        if ui.get_gaming(){recover(&ui);return}
+        if confirm("Temporarily use Windows High Performance? This can increase power use and heat. SaTzCore will restore the previous plan when you switch off or exit. No programs will be closed."){
+            match power::enable(){
+                Ok(())=>{ui.set_gaming(true);ui.set_status("Gaming Mode   •   High Performance plan verified".into())}
+                Err(e)=>{ui.set_status(format!("Cannot enable Gaming Mode: {e}").into())}
+            }
         }
     });
-    let weak = window.as_weak();
-    let mut prev = counters::read().0;
-    let timer = Timer::default();
-    timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
-        let Some(ui) = weak.upgrade() else { return };
-        let (now, memory) = counters::read();
-        let load = prev.zip(now).and_then(|(a,b)| satzcore::cpu(a,b));
-        prev = now;
-        ui.set_cpu(load.map(|x| format!("{x:.1}%")).unwrap_or_else(|| "Unavailable".into()).into());
-        ui.set_memory(memory.unwrap_or_else(|| "Unavailable".into()).into());
-        if let (Some(x), Some(s)) = (load, active.borrow_mut().as_mut()) {
-            s.push(x);
-            ui.set_report(s.summary().into());
+    let weak=ui.as_weak();
+    let recorder=capture.clone();
+    ui.on_capture(move ||{
+        let Some(ui)=weak.upgrade() else{return};
+        if ui.get_busy(){return}
+        if ui.get_recording(){
+            ui.set_recording(false);
+            let report=finish(&recorder);
+            navigate(&ui,1);
+            ui.set_heading("Session summary".into());
+            ui.set_report(report.into());
+            ui.set_status("Recording stopped".into());
+        }else{
+            recorder.replace(Some(Capture{start:Some(Instant::now()),..Default::default()}));
+            ui.set_recording(true);
+            ui.set_status("Recording CPU, GPU and RAM   •   No screen capture".into());
         }
     });
-    window.run()
+    let weak=ui.as_weak();
+    let sensor=gpu.clone();
+    ui.on_execute(move |label|{
+        let Some(ui)=weak.upgrade() else{return};
+        if ui.get_busy(){return}
+        let action=label.to_string();
+        if ui.get_page()==0 {
+            navigate(&ui,match action.as_str(){"Clean RAM"=>2,"Virus Scan"=>3,"Clean Junk"=>4,_=>6});
+        }
+        ui.set_heading(label);
+        if action=="Recovery"{recover(&ui);ui.set_report(ui.get_status());return}
+        if action=="NVIDIA sensors"{
+            ui.set_report(sensor.as_ref().as_ref().map(|g|g.details()).unwrap_or_else(||"NVIDIA sensor interface unavailable".into()).into());
+            return
+        }
+        if ui.get_gaming() && matches!(action.as_str(),"CPU benchmark"|"Memory benchmark"|"Local AI"|"Duplicate files"){
+            ui.set_report("Turn off Gaming Mode before running this intensive task.".into());return
+        }
+        let arg=if action=="Save report"{ui.get_report()}else{ui.get_argument()}.to_string();
+        ui.set_busy(true);
+        ui.set_status("Working   •   Waiting for the selected task".into());
+        ui.set_report("Collecting results…".into());
+        let target=ui.as_weak();
+        std::thread::spawn(move ||{
+            let result=std::panic::catch_unwind(||actions::run(&action,&arg).map_err(|e|e.to_string())).unwrap_or_else(|_|Err("Task failed unexpectedly.".into()));
+            let ok=result.is_ok();
+            let mut message=result.unwrap_or_else(|e|format!("Task incomplete\n\n{e}"));
+            if message.is_empty(){message="The provider returned no entries.".into()}
+            if message.len()>65536{message=message.chars().take(32000).collect::<String>()+"\nOutput truncated."}
+            let _=target.upgrade_in_event_loop(move |ui|{
+                ui.set_status(if ok{"Task finished"}else{"Review details"}.into());
+                ui.set_report(message.into());ui.set_busy(false);
+            });
+        });
+    });
+    let weak=ui.as_weak();
+    let active=capture.clone();
+    ui.window().on_close_requested(move ||{
+        if let Some(ui)=weak.upgrade(){
+            if ui.get_busy(){ui.set_status("Finish the current operation or close its dialog first.".into());return slint::CloseRequestResponse::KeepWindowShown}
+            if !recover(&ui) && !confirm("Recovery is incomplete. Leave the record for next launch and exit?"){return slint::CloseRequestResponse::KeepWindowShown}
+            let _=finish(&active);
+        }
+        slint::CloseRequestResponse::HideWindow
+    });
+    let mut last=counters::read().0;
+    let mut plots:[VecDeque<f64>;3]=Default::default();
+    let weak=ui.as_weak();
+    let timer=Timer::default();
+    let mut last_read=Instant::now()-Duration::from_secs(6);
+    timer.start(TimerMode::Repeated,Duration::from_secs(1),move ||{
+        let Some(ui)=weak.upgrade() else{return};
+        let hidden=ui.window().is_minimized();
+        if hidden && !ui.get_recording() && last_read.elapsed()<Duration::from_millis(4900){return}
+        last_read=Instant::now();
+        let (times,mem)=counters::read();
+        let cpu=last.zip(times).and_then(|(a,b)|satzcore::cpu(a,b));
+        last=times;
+        let gpu=gpu.as_ref().as_ref().and_then(|g|g.usage());
+        let display=|v:Option<f64>|v.map(|x|format!("{x:.0}%")).unwrap_or_else(||"—".into());
+        ui.set_cpu(display(cpu).into());ui.set_gpu(display(gpu).into());
+        if let Some((used,total))=mem{
+            ui.set_ram(format!("{:.1} / {:.0} GiB",used as f64/1073741824.,total as f64/1073741824.).into());
+            ui.set_memory(format!("{:.1} GiB available",(total-used) as f64/1073741824.).into());
+        }else{ui.set_ram("—".into());ui.set_memory("Unavailable".into())}
+        if let Some(c)=capture.borrow_mut().as_mut(){
+            if let Some(x)=cpu{c.cpu.push(x)}
+            if let Some(x)=gpu{c.gpu.push(x)}
+            if let Some((n,_))=mem{c.peak=c.peak.max(n)}
+        }
+        for (i,v) in [cpu,gpu,mem.map(|(u,t)|100.*u as f64/t as f64)].into_iter().enumerate(){
+            let queue=&mut plots[i];
+            if let Some(v)=v{
+                if queue.len()>=60 {queue.pop_front();}
+                queue.push_back(v);
+            }else{queue.clear()}
+            if !hidden && ui.get_page()==0 {
+                let img=graph(queue,i);
+                match i{0=>ui.set_cpu_plot(img),1=>ui.set_gpu_plot(img),_=>ui.set_ram_plot(img)}
+            }
+        }
+    });
+    if std::env::args().any(|a|a=="--smoke-test"){
+        let weak=ui.as_weak();
+        Timer::single_shot(Duration::from_secs(3),move ||{
+            let ui=weak.upgrade().unwrap();
+            assert_ne!(ui.get_cpu().as_str(),"Sampling");
+            assert!(ui.get_ram().contains("GiB"));
+            for i in 0..8{navigate(&ui,i)}
+            ui.hide().unwrap()
+        });
+    }
+    ui.run()
+}
+fn main()->Result<(),slint::PlatformError>{
+    #[link(name="kernel32")]
+    extern "system" {
+        fn CreateMutexW(attrs:*mut std::ffi::c_void,own:i32,name:*const u16)->*mut std::ffi::c_void;
+        fn GetLastError()->u32;
+    }
+    let name="Local\\SaTzCore.Desktop.1".encode_utf16().chain(Some(0)).collect::<Vec<_>>();
+    // Keep the handle for process lifetime so another instance cannot undo this session.
+    unsafe{
+        let lock=CreateMutexW(std::ptr::null_mut(),0,name.as_ptr());
+        if lock.is_null() || GetLastError()==183 {return Ok(())}
+    }
+    run()
 }

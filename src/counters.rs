@@ -1,7 +1,7 @@
 use satzcore::Times;
 
 #[cfg(windows)]
-pub fn read() -> (Option<Times>, Option<String>) {
+pub fn read() -> (Option<Times>, Option<(u64,u64)>) {
     use windows_sys::Win32::{
         Foundation::FILETIME,
         System::{Threading::GetSystemTimes, SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX}},
@@ -19,12 +19,10 @@ pub fn read() -> (Option<Times>, Option<String>) {
     mem.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
     let ok = unsafe { GlobalMemoryStatusEx(&mut mem) };
     let memory = (ok != 0 && mem.ullTotalPhys >= mem.ullAvailPhys).then(|| {
-        let gib = 1_073_741_824.0;
-        format!("{:.1} / {:.1} GiB", (mem.ullTotalPhys - mem.ullAvailPhys) as f64 / gib,
-                mem.ullTotalPhys as f64 / gib)
+        (mem.ullTotalPhys - mem.ullAvailPhys, mem.ullTotalPhys)
     });
     (times, memory)
 }
 
 #[cfg(not(windows))]
-pub fn read() -> (Option<Times>, Option<String>) { (None,None) }
+pub fn read() -> (Option<Times>, Option<(u64,u64)>) { (None,None) }
