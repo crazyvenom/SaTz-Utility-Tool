@@ -88,7 +88,6 @@ fn recover(ui:&Dashboard)->bool {
     }
 }
 fn run()->Result<(),slint::PlatformError>{
-    let ui=Dashboard::new()?;
     if std::env::args().any(|s|s=="--smoke-test"){
         std::panic::set_hook(Box::new(|ctx|{
             eprintln!("{ctx}");
@@ -101,9 +100,21 @@ fn run()->Result<(),slint::PlatformError>{
             }
         }));
     }
+    let exact=std::env::args().any(|s|s=="--smoke-test") && std::env::args().any(|s|s=="--layout-only");
+    if exact{validation::setup_renderer();}
+    let ui=Dashboard::new()?;
     let artwork=image::load_from_memory(include_bytes!("../assets/dashboard.png")).expect("bundled artwork").into_rgba8();
     ui.set_art(Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(artwork.as_raw(),artwork.width(),artwork.height())));
     drop(artwork);
+    if exact{
+        ui.show()?;
+        let scale=std::env::var("SLINT_SCALE_FACTOR").unwrap().parse().unwrap();
+        ui.window().dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged{scale_factor:scale});
+        ui.window().set_size(validation::size().unwrap());
+        ui.set_cpu("12%".into());ui.set_gpu("8%".into());ui.set_ram("10.2 / 32 GiB".into());
+        validation::verify(&ui);
+        return ui.hide()
+    }
     let gpu=Rc::new(gpu::Gpu::open());
     let mut sys=sysinfo::System::new();
     sys.refresh_cpu_all();
@@ -348,12 +359,6 @@ fn run()->Result<(),slint::PlatformError>{
     });
     if std::env::args().any(|a|a=="--smoke-test"){
         let weak=ui.as_weak();
-        if let Some(size)=validation::size(){
-            let window=ui.as_weak();
-            Timer::single_shot(Duration::from_millis(350),move ||{
-                window.upgrade().unwrap().window().set_size(size);
-            });
-        }
         Timer::single_shot(Duration::from_secs(3),move ||{
             let ui=weak.upgrade().unwrap();
             validation::verify(&ui);

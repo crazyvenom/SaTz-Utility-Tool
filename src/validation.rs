@@ -1,6 +1,18 @@
 // Check real native pixels, including the screenshot's 1920 x 1017 client.
 use crate::ui::Dashboard;
 use slint::ComponentHandle;
+pub fn setup_renderer(){
+    use slint::platform::{software_renderer::{MinimalSoftwareWindow,RepaintBufferType},Platform,WindowAdapter};
+    use std::rc::Rc;
+    struct Offscreen(Rc<MinimalSoftwareWindow>);
+    impl Platform for Offscreen{
+        fn create_window_adapter(&self)->Result<Rc<dyn WindowAdapter>,slint::PlatformError>{
+            Ok(self.0.clone())
+        }
+    }
+    let win=MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Offscreen(win))).expect("offscreen platform");
+}
 pub fn size()->Option<slint::PhysicalSize>{
     let value=std::env::var("SATZ_SMOKE_SIZE").ok()?;
     let (w,h)=value.split_once('x')?;
@@ -11,14 +23,14 @@ pub fn verify(ui:&Dashboard){
     let w=pixels.width() as usize;
     let h=pixels.height() as usize;
     if let Some(requested)=size(){
-        assert_eq!((w,h),(requested.width as usize,requested.height as usize),"Wrong client geometry");
+        assert!(w==requested.width as usize && h==requested.height as usize,"Got {w}x{h}, expected {requested:?}");
     }
     let k=ui.window().scale_factor() as f64;
     if let Ok(scale)=std::env::var("SLINT_SCALE_FACTOR"){
         assert!((k-scale.parse::<f64>().unwrap()).abs()<0.01,"Unexpected scale {k}");
     }
     // Only the CI fixture window is rendered. Never capture the Windows desktop.
-    if w==1920 && h==1017 && k==1. && std::env::var("GITHUB_ACTIONS").as_deref()==Ok("true"){
+    if size().is_some() && w==1920 && h==1017 && k==1. && std::env::var("GITHUB_ACTIONS").as_deref()==Ok("true"){
         ui.set_processor("CPU model".into());
         ui.set_card("Graphics adapter".into());
         ui.set_status("Layout test    •    Sample data".into());
