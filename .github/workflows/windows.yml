@@ -1,19 +1,57 @@
-name: Windows validation
+name: SaTzCore checks
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
-  check:
+  windows:
     runs-on: windows-2022
-    timeout-minutes: 60
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      statuses: write
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Report start
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context=windows-validation -f description="Compiling and testing" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - run: python tests/check.py
       - run: node tests/preview.cjs
-      - run: cargo test --all-targets
-      - run: cargo build --release
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-rust-${{ hashFiles('Cargo.toml') }}-${{ github.sha }}
+          restore-keys: |
+            windows-rust-${{ hashFiles('Cargo.toml') }}-
+            windows-rust-
+      - name: Test and build
+        shell: pwsh
+        run: |
+          cargo test --all-targets 2>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE) {exit 1}
+          cargo build 2>&1 | Tee-Object -Append -FilePath build.log
+          if ($LASTEXITCODE) {exit 1}
+      - name: Report result
+        if: always() && github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ job.status }}
+        run: |
+          if [[ "$RESULT" == success ]]; then
+            summary="Windows build and tests passed"
+          else
+            RESULT=failure
+            summary=$(grep -Ei 'error|failed' build.log | head -2 | tr '\n' ' ' | cut -c1-130 || true)
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$RESULT" -f context=windows-validation -f description="${summary:-See workflow logs}" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
   preview:
     runs-on: ubuntu-latest
     timeout-minutes: 10
