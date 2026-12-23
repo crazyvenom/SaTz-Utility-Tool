@@ -390,7 +390,7 @@ slint::slint! {
             x: clamp(Help.middle - self.width / 2,12px,root.width - self.width - 12px);
             y: clamp(Help.top > self.height + 20px ? Help.top - self.height - 8px : Help.bottom + 8px,
                      12px,root.height - self.height - 12px);
-            background: #0b2235;
+            background: #0c2235;
             border-radius: 8px;
             border-width: 1px;
             border-color: #14e2fa;
