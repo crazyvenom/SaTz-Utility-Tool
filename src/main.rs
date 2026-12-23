@@ -1,5 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod actions;
+mod treemap;
+mod checkup;
 mod scanner;
 mod job;
 mod trials;
@@ -32,6 +34,7 @@ fn confirm(message:&str)->bool{
 }
 fn navigate(ui:&Dashboard,index:i32){
     let (intro,items)=actions::PAGES[index as usize];
+    ui.set_tiles(Default::default());
     ui.set_page(index);
     ui.set_tools(Rc::new(slint::VecModel::from(items.iter().map(|s|slint::SharedString::from(*s)).collect::<Vec<_>>())).into());
     ui.set_heading("Overview".into());
@@ -192,9 +195,9 @@ fn run()->Result<(),slint::PlatformError>{
     ui.on_execute(move |label|{
         let Some(ui)=weak.upgrade() else{return};
         if ui.get_busy(){
-            if label=="Stop scan" && ui.get_scanning(){
+            if label=="Stop task" && ui.get_scanning(){
                 scanner::cancel();
-                ui.set_status("Stopping scan • close any open selection dialog".into());
+                ui.set_status("Stopping task • close any open selection dialog".into());
             }
             return
         }
@@ -202,6 +205,7 @@ fn run()->Result<(),slint::PlatformError>{
         if ui.get_page()==0 {
             navigate(&ui,match action.as_str(){"Clean RAM"|"RAM usage"=>2,"Trial results"|"Load insights"=>1,"Virus Scan"=>3,"Clean Junk"=>4,_=>6});
         }
+        if action!="Save report"{ui.set_tiles(Default::default())}
         ui.set_heading(label);
         if action=="Load insights"{ui.set_report(report_monitor.borrow().report().into());return}
         if (ui.get_gaming()||ui.get_recording()) && matches!(action.as_str(),"Profile settings"|"Recording mode"|"Import settings"|"Power behavior"|"Target FPS"|"Recovery"){
@@ -212,7 +216,7 @@ fn run()->Result<(),slint::PlatformError>{
             ui.set_report(sensor.as_ref().as_ref().map(|g|g.details()).unwrap_or_else(||"NVIDIA sensor interface unavailable".into()).into());
             return
         }
-        if ui.get_gaming() && (scanner::task(&action) || matches!(action.as_str(),"App launch test"|"Driver candidates"|"Trial results"|"Memory growth"|"Boost My PC"|"Storage benchmark"|"Multi-core CPU"|"CPU benchmark"|"Trim SaTzCore"|"Memory benchmark"|"Local AI"|"Duplicate files")){
+        if ui.get_gaming() && (scanner::task(&action) || matches!(action.as_str(),"PC test"|"Game readiness"|"Storage treemap"|"App launch test"|"Driver candidates"|"Trial results"|"Memory growth"|"Boost My PC"|"Storage benchmark"|"Multi-core CPU"|"CPU benchmark"|"Trim SaTzCore"|"Memory benchmark"|"Local AI"|"Duplicate files")){
             ui.set_report("Turn off Gaming Mode before running this intensive task.".into());return
         }
         let gaming=ui.get_gaming();
@@ -220,19 +224,32 @@ fn run()->Result<(),slint::PlatformError>{
         scanner::reset();
         ui.set_scanning(scanner::task(&action));
         ui.set_busy(true);
-        ui.set_status(if action=="Memory growth"{"Sampling process memory for 10 seconds"}else if action=="Save trial" || action.starts_with("Capture "){ "PresentMon   •   60-second frame capture" }else{"Working   •   Waiting for the selected task"}.into());
+        ui.set_status(if action=="Overhead test"{"Measuring SaTzCore for 10 seconds"}else if action=="Memory growth"{"Sampling process memory for 10 seconds"}else if action=="Save trial" || action.starts_with("Capture "){ "PresentMon   •   60-second frame capture" }else{"Working   •   Waiting for the selected task"}.into());
         ui.set_report("Collecting results…".into());
         let target=ui.as_weak();
         let changed=editor.clone();
         // The Slint callback reloads validated settings on the UI thread.
 
         std::thread::spawn(move ||{
-            let result=std::panic::catch_unwind(||(if action=="Save trial"{trials::save(&arg,gaming)}else{actions::run(&action,&arg)}).map_err(|e|e.to_string())).unwrap_or_else(|_|Err("Task failed unexpectedly.".into()));
+            let mut tiles=Vec::new();
+            let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->system::Result<String>{
+                if action=="Storage treemap"{
+                    let root=rfd::FileDialog::new().pick_folder().ok_or("Canceled")?;
+                    let (report,rects)=treemap::render(&root)?;
+                    tiles=rects;
+                    Ok(report)
+                }else if action=="Save trial"{trials::save(&arg,gaming)}
+                else{actions::run(&action,&arg)}
+            })).unwrap_or_else(|_|Err("Task failed unexpectedly.".into()));
             let ok=result.is_ok();
             let mut message=result.unwrap_or_else(|e|format!("Task incomplete\n\n{e}"));
             if message.is_empty(){message="The provider returned no entries.".into()}
             if message.len()>65536{message=message.chars().take(32000).collect::<String>()+"\nOutput truncated."}
             let _=target.upgrade_in_event_loop(move |ui|{
+                if !tiles.is_empty(){
+                    let model=tiles.into_iter().map(|t|ui::DiskTile{left:t.x,top:t.y,wide:t.w,tall:t.h,caption:t.label.into()}).collect::<Vec<_>>();
+                    ui.set_tiles(Rc::new(slint::VecModel::from(model)).into());
+                }
                 ui.set_status(if ok{"Task finished"}else{"Review details"}.into());
                 changed.store(true,std::sync::atomic::Ordering::Release);
                 ui.set_report(message.into());ui.set_scanning(false);ui.set_busy(false);
@@ -255,6 +272,7 @@ fn run()->Result<(),slint::PlatformError>{
     let weak=ui.as_weak();
     let timer=Timer::default();
 
+    let mut previous_thermal=false;
     let mut spike_start=None::<Instant>;
     let mut last_spike=None::<Instant>;
     let mut last_read=Instant::now()-Duration::from_secs(6);
@@ -274,7 +292,8 @@ fn run()->Result<(),slint::PlatformError>{
         let (times,mem)=counters::read();
         let cpu=last.zip(times).and_then(|(a,b)|satzcore::cpu(a,b));
         last=times;
-        let gpu=gpu.as_ref().as_ref().and_then(|g|g.usage());
+        let card=gpu.as_ref().as_ref();
+        let gpu=card.and_then(|g|g.usage());
         let display=|v:Option<f64>|v.map(|x|format!("{x:.0}%")).unwrap_or_else(||"—".into());
         ui.set_cpu(display(cpu).into());ui.set_gpu(display(gpu).into());
         if let Some((used,total))=mem{
@@ -301,14 +320,28 @@ fn run()->Result<(),slint::PlatformError>{
             if let Some(x)=gpu{c.gpu.push(x)}
             if let Some((n,_))=mem{c.peak=c.peak.max(n)}
         }
-        for (i,v) in [cpu,gpu,mem.map(|(u,t)|100.*u as f64/t as f64)].into_iter().enumerate(){
+        let thermal=prefs.borrow().get("charts")=="NVIDIA" && card.is_some();
+        if thermal!=previous_thermal{
+            for plot in &mut plots{plot.clear()}
+            previous_thermal=thermal;
+        }
+        ui.set_thermal(thermal);
+        let values=if thermal{
+            if hidden || ui.get_page()!=0{return}
+            let [temp,clock,used]=card.unwrap().thermal();
+            ui.set_temperature(temp.map(|n|format!("{n:.0} °C")).unwrap_or_else(||"—".into()).into());
+            ui.set_frequency(clock.map(|n|format!("{n:.0} MHz")).unwrap_or_else(||"—".into()).into());
+            ui.set_vram(display(used).into());
+            [temp.map(|n|n/1.1),clock.map(|n|n/35.),used]
+        }else{[cpu,gpu,mem.map(|(u,t)|100.*u as f64/t as f64)]};
+        for (i,v) in values.into_iter().enumerate(){
             let queue=&mut plots[i];
             if let Some(v)=v{
                 if queue.len()>=60 {queue.pop_front();}
                 queue.push_back(v);
             }else{queue.clear()}
             if !hidden && ui.get_page()==0 {
-                let img=if prefs.borrow().get("charts")=="Show"{graph(queue,i)}else{Image::default()};
+                let img=if prefs.borrow().get("charts")!="Hide"{graph(queue,i)}else{Image::default()};
                 match i{0=>ui.set_cpu_plot(img),1=>ui.set_gpu_plot(img),_=>ui.set_ram_plot(img)}
             }
         }
@@ -330,6 +363,8 @@ fn run()->Result<(),slint::PlatformError>{
             for i in 0..8{navigate(&ui,i);assert_eq!(ui.get_page(),i);}
             assert!(storage::history().unwrap().contains("session"));
             validation::trace_fixture();
+            let readiness=checkup::report(false).unwrap();
+            assert!(readiness.contains("OK • integrity") && readiness.contains("Windows   "));
             assert!(power::restore().is_ok());
             ui.hide().unwrap()
             });

@@ -35,4 +35,7 @@ pub fn trace_fixture(){
     let report=crate::files::analyze(&path,400.,&[(2000,Some(60.),None,Some(10240))]).unwrap();
     assert!(report.contains("1–2s   25.00 ms max") && report.contains("CPU 60%") && report.contains("First recorded baseline"));
     std::fs::remove_file(path).unwrap();
+    let root=crate::storage::directory();
+    let (report,tiles)=crate::treemap::render(&root).unwrap();
+    assert!(!tiles.is_empty() && report.contains("Logical file size"));
 }

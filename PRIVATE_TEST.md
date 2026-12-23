@@ -9,13 +9,20 @@ This unsigned x64 build is for private evaluation before release. It is incomple
        Get-FileHash "$HOME\Downloads\SaTzCore.exe" -Algorithm SHA256
 
 2. Run SaTzCore.exe as a standard user. No installer or credentials are needed. Settings and recovery use the SaTzCore folder under LocalAppData. The optional installer adds shortcuts. The optional portable ZIP needs full extraction and portable.flag beside the executable. Use only one version at a time.
-3. Start on the Classic dashboard. Verify CPU, RAM and any available GPU readings. Use Settings → Privacy presets to switch off launch update checks and select local-only scans. The default launch checks GitHub for releases.
+3. Open Hardware → PC test. Confirm the Windows build, CPU, GPU, memory and desktop refresh rate. Check for a successful database test. If local history or recovery is unavailable, skip any changes. Return to the Classic dashboard. Verify CPU, RAM and any available GPU readings. Use Settings → Privacy presets to switch off launch update checks and select local-only scans. The default launch checks GitHub for releases.
 4. Record for 30 seconds, stop, then open Gaming → Export samples and save to a new file. Verify CPU and RAM change. Unavailable sensors remain blank. Check Offline advice in Tools. Close and reopen. Confirm the history remains.
 5. Record the active plan in Gaming → Power plans. Toggle Gaming Mode and review the consent prompt. Turn it off and verify the original plan. Repeat with normal exit while active. If the plan is wrong, stop testing and inspect Settings → Recovery and Windows Power Options.
 
+## Additional checks in private.2
+
+- Hardware → Overhead test samples the utility for ten seconds. Repeat with the window minimized. The results are a short observation, not the full release performance test.
+- Settings → Show charts cycles from the default system graphs to NVIDIA sensors and then hidden plots. Unsupported NVIDIA hardware falls back to system readings.
+- Processes → Profile apps shows approved review entries for the current profile and protected paths for all profiles. Older shared approvals require adding an application again. Reset app rule removes protection and all profile approvals for the selected PID after confirmation. Closing a window is irreversible.
+- Cleanup → Storage treemap reads a selected local folder without removing anything. Test on a small folder. Stop task cancels the inventory.
+
 ## Game comparison
 
-Select the matching profile in Gaming. Separate Valorant and MuMu into different private folders. Keep the same map, graphics settings, monitor refresh, drivers and game version in each comparison. Warm up first. Do not change game files or anti-cheat settings.
+Select the matching profile in Gaming and open Game readiness. Separate Valorant and MuMu into different private folders. Keep the same map, graphics settings, monitor refresh, drivers and game version in each comparison. Warm up first. Do not change game files or anti-cheat settings.
 
 Save trial requires a compatible PresentMon console at Program Files/PresentMon/PresentMon.exe with permission to read presentation events. It is optional and not bundled. Enter the renderer process ID from Processes followed by a space and a trial label such as 1234 A1. Use A1, B1, B2, A2, A3, B3 in that order. Switch Gaming Mode off for A and on for B. Return to the game after confirmation. Use the same folder for all six captures. Switch Gaming Mode off and choose Trial results to compare them. You may also supply six compatible external CSVs.
 

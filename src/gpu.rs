@@ -64,3 +64,24 @@ impl Gpu {
 impl Drop for Gpu {
     fn drop(&mut self){unsafe{if let Ok(stop)=self.dll.get::<unsafe extern "C" fn()->Status>(b"nvmlShutdown\0"){stop();}}}
 }
+
+impl Gpu{
+    pub fn thermal(&self)->[Option<f64>;3]{
+        let mut values=[None;3];
+        unsafe{
+            for (i,sym) in ["nvmlDeviceGetTemperature","nvmlDeviceGetClockInfo"].iter().enumerate(){
+                if let Ok(read)=self.dll.get::<unsafe extern "C" fn(Handle,u32,*mut u32)->Status>(sym.as_bytes()){
+                    let mut value=0;
+                    if read(self.device,0,&mut value)==0{values[i]=Some(value as f64)}
+                }
+            }
+            if let Ok(read)=self.dll.get::<unsafe extern "C" fn(Handle,*mut Memory)->Status>(b"nvmlDeviceGetMemoryInfo\0"){
+                let mut m=Memory::default();
+                if read(self.device,&mut m)==0 && m.total>0 && m.used<=m.total{
+                    values[2]=Some(100.*m.used as f64/m.total as f64)
+                }
+            }
+        }
+        values
+    }
+}

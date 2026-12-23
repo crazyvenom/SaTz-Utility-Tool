@@ -20,7 +20,7 @@ $files+='dist/SHA256.txt'
 $payload=@{
     tag_name=$tag
     target_commitish=$sha
-    name="SaTzCore 0.9.0 - private Windows x64 test - $($sha.Substring(0,8))"
+    name="SaTzCore 0.9.0-private.2 - Windows x64 test - $($sha.Substring(0,8))"
     draft=$true
     prerelease=$true
     body="Private test only. Do not publish this draft. Source $sha. Unsigned. Start with SaTzCore.exe as a standard user. See PRIVATE_TEST.md and verify SHA256.txt. No need to run the installer as well."
@@ -37,3 +37,11 @@ foreach ($path in $files){
 $check=Invoke-RestMethod "$api/releases/$($draft.id)" -Headers $headers
 if($check.draft -ne $true -or $check.assets.Count -ne $files.Count){throw 'Draft incomplete'}
 "Private draft $($check.id) verified with $($check.assets.Count) files."
+# Re-download through the release asset endpoint and verify against the tested EXE.
+$binary=@($check.assets | Where-Object name -eq 'SaTzCore.exe')
+if ($binary.Count -ne 1){throw 'Missing standalone asset'}
+$assetHeaders=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/octet-stream'}
+$copy=Join-Path $env:RUNNER_TEMP 'private-verified.exe'
+Invoke-WebRequest -Uri "$api/releases/assets/$($binary[0].id)" -Headers $assetHeaders -OutFile $copy
+if ((Get-FileHash $copy).Hash -ne (Get-FileHash $bin).Hash){throw 'Remote checksum mismatch'}
+./packaging/smoke.ps1 -Exe $copy

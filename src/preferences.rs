@@ -12,7 +12,7 @@ pub const OPTIONS:&[(&str,&[&str])]=&[
  ("threshold",&["85","75","80","90","95"]),
  ("boost",&["Review apps","Review apps + trim","Review only"]),
  ("shortcuts",&["Classic","Gaming"]),
- ("charts",&["Show","Hide"]),
+ ("charts",&["Show","NVIDIA","Hide"]),
  ("target",&["400","120","144","165","240","360","480"]),
  ("reminders",&["On","Off"]),
  ("power",&["High Performance","Keep current"])

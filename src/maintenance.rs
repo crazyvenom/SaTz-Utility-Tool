@@ -1,6 +1,7 @@
 use crate::{system::{self,Result},storage,confirm};
 use std::{collections::BTreeMap,path::Path,os::windows::fs::MetadataExt};
-pub fn map(root:&Path)->Result<String>{
+pub fn map(root:&Path)->Result<String>{Ok(inventory(root)?.1)}
+pub fn inventory(root:&Path)->Result<(Vec<(String,u64)>,String)>{
     let mut groups=BTreeMap::<String,u64>::new();
     let mut skipped=0;
     let mut seen=0;
@@ -8,6 +9,7 @@ pub fn map(root:&Path)->Result<String>{
     if !root.is_dir() || root.symlink_metadata()?.file_attributes()&0x400!=0{return Err("Choose a regular folder".into())}
     for e in walkdir::WalkDir::new(root).max_depth(40).follow_links(false).into_iter()
         .filter_entry(|e|e.path().symlink_metadata().is_ok_and(|m|m.file_attributes()&0x400==0)){
+        crate::scanner::check()?;
         if seen>=50000{break}
         let Ok(e)=e else{skipped+=1;continue};
         if !e.file_type().is_file(){continue}
@@ -22,7 +24,7 @@ pub fn map(root:&Path)->Result<String>{
         let share=*n as f64/total.max(1) as f64;
         s+=&format!("\n{}  {:.1}%    {:.1} MiB    {group}","█".repeat((share*24.).ceil() as usize),share*100.,*n as f64/1048576.);
     }
-    Ok(s)
+    Ok((rows,s))
 }
 pub fn run(action:&str)->Result<String>{
     match action{

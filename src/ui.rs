@@ -56,6 +56,7 @@ slint::slint! {
             Image { source: root.graph; image-fit: fill; }
         }
     }
+    export struct DiskTile { left: float, top: float, wide: float, tall: float, caption: string }
     export component Dashboard inherits Window {
         title: "SaTzCore";
         background: #060e19;
@@ -73,6 +74,10 @@ slint::slint! {
         in property <image> cpu-plot;
         in property <image> gpu-plot;
         in property <image> ram-plot;
+        in property <bool> thermal;
+        in property <string> temperature;
+        in property <string> frequency;
+        in property <string> vram;
         in property <bool> gaming;
         in property <bool> recording;
         in property <bool> busy;
@@ -82,6 +87,7 @@ slint::slint! {
         in property <string> report;
         in property <string> heading;
         in property <[string]> tools;
+        in property <[DiskTile]> tiles;
         in property <int> page;
         in-out property <string> argument;
         callback navigate(int);
@@ -164,9 +170,9 @@ slint::slint! {
                 }
                 HorizontalLayout {
                     height: 133px; spacing: 4px;
-                    Stat { label: "CPU"; reading: root.cpu; kind: root.processor; graph: root.cpu-plot; }
-                    Stat { label: "GPU"; reading: root.gpu; kind: root.card; graph: root.gpu-plot; }
-                    Stat { label: "RAM"; reading: root.ram; kind: root.memory; graph: root.ram-plot; }
+                    Stat { label: root.thermal ? "GPU TEMP" : "CPU"; reading: root.thermal ? root.temperature : root.cpu; kind: root.thermal ? "Scale 0–110 °C" : root.processor; graph: root.cpu-plot; }
+                    Stat { label: root.thermal ? "GPU CLOCK" : "GPU"; reading: root.thermal ? root.frequency : root.gpu; kind: root.thermal ? "Scale 0–3500 MHz" : root.card; graph: root.gpu-plot; }
+                    Stat { label: root.thermal ? "VRAM" : "RAM"; reading: root.thermal ? root.vram : root.ram; kind: root.thermal ? "Graphics memory in use" : root.memory; graph: root.ram-plot; }
                 }
                 HorizontalLayout {
                     height: min(194px, root.height * 0.23); spacing: 24px;
@@ -260,10 +266,28 @@ slint::slint! {
                             text <=> root.argument;
                             placeholder-text: root.page == 1 ? "Renderer PID • Save trial example 1234 A1" : root.page == 2 ? "Process ID for review" : root.page == 7 ? "Retention days or recovery ID" : root.page == 4 ? "Package ID list or recovery ID" : root.page == 6 ? "Question or package IDs" : "PID or recovery ID when requested";
                         }
+                        if root.tiles.length > 0: Rectangle {
+                            height: min(root.height * 0.26, 230px);
+                            background: #061522;
+                            for cell[i] in root.tiles: Rectangle {
+                                x: parent.width * cell.left;
+                                y: parent.height * cell.top;
+                                width: parent.width * cell.wide;
+                                height: parent.height * cell.tall;
+                                clip: true;
+                                border-width: 1px; border-color: #061522;
+                                background: i == 0 || i == 4 || i == 8 ? #0759a8 : i == 1 || i == 5 || i == 9 ? #006c79 : i == 2 || i == 6 || i == 10 ? #154578 : #154956;
+                                Label {
+                                    visible: parent.width > 40px && parent.height > 20px;
+                                    x: 6px; width: max(0px, parent.width - 12px);
+                                    text: cell.caption; font-size: 13px; font-weight: 700;
+                                }
+                            }
+                        }
                         TextEdit { text: root.report; read-only: true; wrap: word-wrap; }
                         HorizontalLayout {
                             height: 44px; spacing: 10px;
-                            Action { title: root.scanning ? "Stop scan" : "Save report"; available: root.scanning || !root.busy; pressed => { root.execute(root.scanning ? "Stop scan" : "Save report"); } }
+                            Action { title: root.scanning ? "Stop task" : "Save report"; available: root.scanning || !root.busy; pressed => { root.execute(root.scanning ? "Stop task" : "Save report"); } }
                             Action { title: root.recording ? "Stop recording" : "Record session"; pressed => { root.capture(); } }
                             Action { title: root.gaming ? "Restore settings" : "Gaming Mode"; pressed => { root.game(); } }
                         }

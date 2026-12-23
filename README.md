@@ -66,7 +66,7 @@ Clone the project with Git and enter the checkout before running the developer c
 - Gaming → Private trials describes a three-pair comparison using PresentMon CSV files. Trial results compares matching normal and Gaming Mode captures using median changes and ranges. It does not launch games or modify game clients.
 - Each profile remembers recording, polling, boost, power, charts, shortcuts and memory preferences. Classic is the default dashboard. Settings → Quick actions switches to gaming diagnostics. Process protection and scan permissions stay separate.
 - Processes → Memory growth samples six times over about ten seconds. It reports sustained increases of at least 16 MiB and does not close any software.
-- Security → Startup files lists accessible, unambiguous local executable targets of startup entries. Use Scan startup with a listed number to inspect only that file. Scanner readiness checks provider files and Defender status. Stop scan requests cancellation of the current scanner command. Time limits are 300 seconds per Defender or ClamAV command, 75 for YARA and 30 for signature inspection. Output above 8 KiB on either stream is marked incomplete. Local only skips Defender custom scans, certificate checks and browser hash lookups within manual file scanning. Windows protection operates independently. Local only is a scan preference, not a system-wide network control.
+- Security → Startup files lists accessible, unambiguous local executable targets of startup entries. Use Scan startup with a listed number to inspect only that file. Scanner readiness checks provider files and Defender status. Stop task requests cancellation of the current scanner command. Time limits are 300 seconds per Defender or ClamAV command, 75 for YARA and 30 for signature inspection. Output above 8 KiB on either stream is marked incomplete. Local only skips Defender custom scans, certificate checks and browser hash lookups within manual file scanning. Windows protection operates independently. Local only is a scan preference, not a system-wide network control.
 - Settings → Clear history removes a selected category after confirmation. Associated samples are deleted with session records. Backups and undo information are retained separately.
 
 
@@ -77,3 +77,10 @@ Clone the project with Git and enter the checkout before running the developer c
 - Crash patterns groups recent application faults. App dependencies reviews current-user Store dependency links. Neither changes installed software.
 - Settings → Privacy presets switches between local-only scanning with manual update checks and ask-first lookups with launch checks. Scanner exclusions apply to SHA-256 fingerprints during multi-engine reviews only. They do not change Defender, independent engine scans or Windows policy.
 - Third-party ClamAV and YARA commands use Windows job limits after process creation. These constrain resource use and child processes. They do not provide a security sandbox. Keep the utility unelevated.
+
+
+## Private.2
+
+Hardware → PC test checks the Windows inventory, CPU, GPU, memory, active recovery records and optional tools. It tests a local database write inside a rolled-back transaction. Hardware → Overhead test samples this process for ten seconds. Gaming → Game readiness shows the active profile, frame budget and capture dependency. The optional NVIDIA charts show live temperature, clock and VRAM usage where available.
+
+Boost approvals are now per profile. Protection always applies globally. Legacy review approvals are inactive until reviewed again. Reset app rule clears approvals for that executable across profiles before removing protection. Cleanup → Storage treemap visualizes the selected folder by logical size. The view groups small categories and keeps the detailed report below it. No file is removed by this tool.

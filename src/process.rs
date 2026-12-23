@@ -101,21 +101,82 @@ fn preference(path:&std::path::Path)->String{
     format!("close:{}",path.to_string_lossy().to_ascii_lowercase())
 }
 
-pub fn rule(pid:&str,policy:&str)->Result<String>{
-    let identity=identify(pid.trim().parse()?)?;
-    let name=identity.0.file_name().ok_or("No filename")?.to_string_lossy().to_ascii_lowercase();
-    if policy=="review" && !supported(&name){return Err("This application cannot join a batch close plan.".into())}
-    let meaning=if policy=="review"{"Offer this application in future Boost reviews"}else{"Protect this application from all close requests"};
-    if !crate::confirm(&format!("{meaning}?\n{}",identity.0.display())){return Ok("Canceled".into())}
-    crate::storage::open()?.execute("INSERT OR REPLACE INTO preferences(name,value) VALUES(?1,?2)",rusqlite::params![preference(&identity.0),policy])?;
-    Ok(format!("{meaning}\n{}",identity.0.display()))
+fn scope(db:&rusqlite::Connection)->Result<String>{
+    let p=crate::preferences::Prefs::from_db(db)?;
+    Ok(format!("close:profile:{}:",p.get("profile")))
 }
-
+fn set_rule(db:&mut rusqlite::Connection,path:&std::path::Path,mode:&str)->Result<()>{
+    let tx=db.transaction()?;
+    let global=preference(path);
+    let local=format!("{}{}",scope(&tx)?,global);
+    match mode{
+        "protect"|"ask"=>{
+            // Removing protection must never reactivate a previously approved close.
+            for group in ["Maximum Gaming","Valorant","MuMu","Custom"]{
+                tx.execute("DELETE FROM preferences WHERE name=?",[format!("close:profile:{group}:{global}")])?;
+            }
+            tx.execute("DELETE FROM preferences WHERE name=?",[&global])?;
+            if mode=="protect"{tx.execute("INSERT INTO preferences VALUES(?,'protect')",[global])?;}
+        }
+        "review"=>{
+            if policy(&tx,path)?=="protect"{return Err("Protected across all profiles. Use Reset app rule first.".into())}
+            tx.execute("INSERT OR REPLACE INTO preferences VALUES(?,'review')",[local])?;
+        }
+        _=>return Err("Unsupported rule".into())
+    }
+    tx.commit()?;
+    Ok(())
+}
+pub fn rule(input:&str,mode:&str)->Result<String>{
+    let pid=input.trim().parse()?;
+    let identity=identify(pid)?;
+    if identity.1==0{return Err("Unverified process".into())}
+    let name=identity.0.file_name().ok_or("No filename")?.to_string_lossy().to_ascii_lowercase();
+    if mode=="review" && !supported(&name){return Err("This application cannot join a batch close plan.".into())}
+    let mut db=crate::storage::open()?;
+    let p=crate::preferences::Prefs::from_db(&db)?;
+    let message=match mode{
+        "review"=>format!("Offer in Boost review for {} only",p.get("profile")),
+        "protect"=>"Protect in every profile and remove all Boost entries".into(),
+        "ask"=>"Clear protection and Boost entries across every profile".into(),
+        _=>return Err("Unknown rule".into())
+    };
+    if !crate::confirm(&format!("{message}?\n{}",identity.0.display())){return Ok("Canceled".into())}
+    if identify(pid)?!=identity || crate::preferences::Prefs::from_db(&db)?.get("profile")!=p.get("profile"){
+        return Err("Profile or process changed. Rule not saved.".into())
+    }
+    set_rule(&mut db,&identity.0,mode)?;
+    Ok(format!("Saved • {message}\n{}",identity.0.display()))
+}
 fn policy(db:&rusqlite::Connection,path:&std::path::Path)->Result<String>{
     use rusqlite::OptionalExtension;
-    Ok(db.query_row("SELECT value FROM preferences WHERE name=?1",[preference(path)],|r|r.get::<_,String>(0)).optional()?.unwrap_or_else(||"ask".to_string()))
+    let fetch=|key:&str|db.query_row("SELECT value FROM preferences WHERE name=?",[key],|r|r.get::<_,String>(0)).optional();
+    let key=preference(path);
+    match fetch(&key)?.as_deref(){
+        Some("protect")=>return Ok("protect".into()),
+        Some("review")|None=>{},
+        _=>return Ok("protect".into())
+    }
+    match fetch(&format!("{}{}",scope(db)?,key))?.as_deref(){
+        Some("review")=>Ok("review".into()),
+        Some(_)=>Ok("protect".into()),
+        None=>Ok("ask".into())
+    }
 }
-
+pub fn profile_apps()->Result<String>{
+    let db=crate::storage::open()?;
+    let prefix=scope(&db)?;
+    let mut q=db.prepare("SELECT name,value FROM preferences WHERE name LIKE 'close:%' ORDER BY name")?;
+    let mut report=format!("{}\nUse Processes and enter a running PID to edit a rule. Protection applies across profiles. Older shared review lists require reapproval.\n",crate::preferences::Prefs::from_db(&db)?.get("profile"));
+    for entry in q.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))?{
+        let (key,value)=entry?;
+        if value=="protect"{report+=&format!("\nProtected   {}",&key[6..])}
+        else if let Some(path)=key.strip_prefix(&prefix).and_then(|s|s.strip_prefix("close:")){
+            report+=&format!("\nReview   {path}");
+        }
+    }
+    Ok(report)
+}
 pub fn boost()->Result<String>{
     let db=crate::storage::open()?;
     let prefs=crate::preferences::Prefs::from_db(&db)?;
@@ -162,14 +223,21 @@ pub fn boost()->Result<String>{
 mod tests {
     use super::*;
     #[test] fn protection_wins(){
-        let db=rusqlite::Connection::open_in_memory().unwrap();
+        let mut db=rusqlite::Connection::open_in_memory().unwrap();
         db.execute_batch(include_str!("../schema.sql")).unwrap();
         let path=std::path::Path::new("C:/Apps/Chrome.exe");
+        db.execute("INSERT INTO preferences VALUES(?,'review')",[preference(path)]).unwrap();
         assert_eq!(policy(&db,path).unwrap(),"ask");
-        for state in ["review","protect"]{
-            db.execute("INSERT OR REPLACE INTO preferences VALUES(?1,?2)",rusqlite::params![preference(path),state]).unwrap();
-            assert_eq!(policy(&db,path).unwrap(),state);
-        }
+        set_rule(&mut db,path,"review").unwrap();
+        assert_eq!(policy(&db,path).unwrap(),"review");
+        db.execute("INSERT INTO preferences VALUES('profile','MuMu')",[]).unwrap();
+        assert_eq!(policy(&db,path).unwrap(),"ask");
+        set_rule(&mut db,path,"protect").unwrap();
+        assert!(set_rule(&mut db,path,"review").is_err());
+        db.execute("DELETE FROM preferences WHERE name='profile'",[]).unwrap();
+        assert_eq!(policy(&db,path).unwrap(),"protect");
+        set_rule(&mut db,path,"ask").unwrap();
+        assert_eq!(policy(&db,path).unwrap(),"ask");
         for name in ["explorer.exe","svchost.exe","unknown.exe","valorant.exe","msmpeng.exe"]{assert!(!supported(name))}
     }
 }

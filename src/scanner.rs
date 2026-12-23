@@ -5,11 +5,11 @@ static CANCEL:AtomicBool=AtomicBool::new(false);
 pub fn reset(){CANCEL.store(false,Ordering::Release)}
 pub fn cancel(){CANCEL.store(true,Ordering::Release)}
 pub fn check()->Result<()>{
-    if CANCEL.load(Ordering::Acquire){return Err("Scan stopped. Results incomplete. Windows protection may continue independently.".into())}
+    if CANCEL.load(Ordering::Acquire){return Err("Task stopped. Results incomplete. Windows protection may continue independently.".into())}
     Ok(())
 }
 pub fn task(name:&str)->bool{
-    matches!(name,"Scan startup"|"Virus Scan"|"Scan PID"|"Multi-engine file"|"Scan folder"|"ClamAV file"|"ClamAV folder"|"YARA file"|"File signature")
+    matches!(name,"Storage treemap"|"Storage map"|"Overhead test"|"Scan startup"|"Virus Scan"|"Scan PID"|"Multi-engine file"|"Scan folder"|"ClamAV file"|"ClamAV folder"|"YARA file"|"File signature")
 }
 fn drain(mut pipe:impl Read)->std::io::Result<(Vec<u8>,bool)>{
     let mut data=Vec::new();
