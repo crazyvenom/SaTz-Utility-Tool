@@ -104,11 +104,14 @@ pub fn junk()->Result<String>{
     Ok(format!("{count} top-level .tmp files older than 7 days in {}.\nEstimated {:.2} MiB. Nothing deleted. Review Windows Storage settings for cleanup.\n{sample}",dir.display(),bytes as f64/1048576.))
 }
 
-pub fn frames(path:&Path,target:f64)->Result<String>{
+pub fn frames(path:&Path,target:f64)->Result<String>{analyze(path,target,&[])}
+pub fn analyze(path:&Path,target:f64,samples:&[crate::storage::Sample])->Result<String>{
     if fs::metadata(path)?.len()>128<<20 {return Err("Capture exceeds the 128 MiB analysis limit. Split it before importing.".into())}
     let mut csv=csv::Reader::from_reader(File::open(path)?.take(128<<20));
     let headers=csv.headers()?.clone();
     let col=headers.iter().position(|h|matches!(h.trim_start_matches('\u{feff}'),"MsBetweenPresents"|"msBetweenPresents"|"FrameTime"|"FrameTimeMs")).ok_or("Need a PresentMon frame-time column in ms")?;
+    let time=headers.iter().position(|h|h=="TimeInSeconds");
+    let mut timeline=crate::timeline::Timeline::default();
     let mut ms=vec![];
     let mut rejected=0;
     let mut source=None;
@@ -116,12 +119,17 @@ pub fn frames(path:&Path,target:f64)->Result<String>{
         let row=row?;
         let id:Vec<_>=headers.iter().zip(row.iter()).filter(|(h,_)|matches!(*h,"ProcessID"|"Application"|"SwapChainAddress")).map(|(_,v)|v.to_owned()).collect();
         if source.get_or_insert(id.clone())!=&id {return Err("Filter the capture to one application, process and swap chain.".into())}
-        if let Some(n)=row.get(col).and_then(|s|s.parse::<f64>().ok()).filter(|n|n.is_finite() && *n>0.){ms.push(n)}else{rejected+=1}
+        if let Some(n)=row.get(col).and_then(|s|s.parse::<f64>().ok()).filter(|n|n.is_finite() && *n>0.){
+            if !samples.is_empty(){timeline.add(time.and_then(|i|row.get(i)),n,target)}
+            if ms.len()>=2_000_000{return Err("Split captures larger than two million intervals.".into())}
+            ms.push(n)
+        }else{rejected+=1}
     }
     let f=satzcore::summarize(&ms,target).ok_or("No usable intervals")?;
     ms.sort_by(f64::total_cmp);
     let low=|n:Option<f64>|n.map(|v|format!("{v:.1}")).unwrap_or_else(||"Insufficient samples".into());
     let mut report=format!("Target {target} FPS    •    {} intervals    •    {rejected} skipped\nAverage {:.1} FPS\n1% low {} FPS\n0.1% low {} FPS\np99 frame time {:.2} ms\nOver budget {:.1}%\nHost presentation intervals may include repeated emulator frames.",ms.len(),f.fps,low(f.low_one),low(f.low_point_one),ms[(ms.len()*99).div_ceil(100)-1],100.*f.over_budget as f64/ms.len() as f64);
+    if !samples.is_empty(){report+=&timeline.report(samples)}
     if rejected==0{
         let db=crate::storage::open()?;
         report+=&format!("\n\n{}",crate::insights::compare(&db,&format!("Target {target}"),"FPS",f.fps)?);

@@ -5,6 +5,7 @@ mod insights;
 mod vault;
 mod maintenance;
 mod validation;
+mod timeline;
 mod tweaks;
 use preferences::Prefs;
 mod bench;
@@ -110,6 +111,7 @@ fn run()->Result<(),slint::PlatformError>{
             if let Ok(message)=system::updates(){
                 let _=target.upgrade_in_event_loop(move |ui|{
                     if ui.get_status().starts_with("Ready"){ui.set_status(message.into())}
+                    else if ui.get_status().starts_with("Due") && message.starts_with("Latest stable"){ui.set_status(format!("{}   •   {}",message,ui.get_status()).into())}
                 });
             }
         });
@@ -311,6 +313,7 @@ fn run()->Result<(),slint::PlatformError>{
             assert!(db.query_row("SELECT count(*) FROM measurements",[],|r|r.get::<_,i64>(0)).unwrap()>0);
             for i in 0..8{navigate(&ui,i);assert_eq!(ui.get_page(),i);}
             assert!(storage::history().unwrap().contains("session"));
+            validation::trace_fixture();
             assert!(power::restore().is_ok());
             ui.hide().unwrap()
             });

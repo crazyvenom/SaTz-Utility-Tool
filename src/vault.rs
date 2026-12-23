@@ -198,9 +198,11 @@ pub fn move_selected(kind:&str)->Result<String>{
 pub fn list()->Result<String>{
     let mut text=String::from("Encrypted recovery copies • enter a numeric ID to restore.\n");
     let dir=store_dir()?;
-    for e in fs::read_dir(&dir)?.flatten().take(100){
-        let path=e.path();
-        if path.extension().is_none_or(|s|s!="sealed"){continue}
+    let mut entries=fs::read_dir(&dir)?.filter_map(|e|e.ok()).map(|e|e.path())
+        .filter(|path|path.extension().is_some_and(|s|s=="sealed")).collect::<Vec<_>>();
+    entries.sort_unstable_by(|a,b|b.cmp(a));
+    text+=&format!("{} stored copies. Showing up to 100 newest entries.\n",entries.len());
+    for path in entries.into_iter().take(100){
         let id=path.file_stem().and_then(|s|s.to_str()).unwrap_or("");
         match unpack(&dir,id){
             Ok((v,data))=>text+=&format!("\n{id}    {}    {}    {} bytes",v["kind"],v["name"],data.len()),
@@ -208,8 +210,8 @@ pub fn list()->Result<String>{
         }
     }
     let db=storage::journal()?;
-    let mut q=db.prepare("SELECT target,phase,datetime(created,'unixepoch','localtime') FROM changes ORDER BY id DESC LIMIT 30")?;
-    let records=q.query_map([],|r|Ok(format!("\n{}   {}   {}",r.get::<_,String>(2)?,r.get::<_,String>(0)?,r.get::<_,String>(1)?)))?;
+    let mut q=db.prepare("SELECT target,phase,datetime(created,'unixepoch','localtime'),old_state,requested FROM changes ORDER BY id DESC LIMIT 30")?;
+    let records=q.query_map([],|r|Ok(format!("\n{}   {}   {}\nOriginal {}   Requested {}",r.get::<_,String>(2)?,r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?)))?;
     text+="\n\nSettings journal";
     for row in records{text+=&row?}
     Ok(text)

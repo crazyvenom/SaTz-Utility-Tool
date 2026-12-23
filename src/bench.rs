@@ -73,12 +73,24 @@ pub fn timed_capture(arg:&str,target:f64)->Result<String>{
     let path=capture.join("frames.csv");
     use std::os::windows::process::CommandExt;
     let result=(||->Result<String>{
+        let gpu=crate::gpu::Gpu::open();
+        let mut samples:Vec<crate::storage::Sample>=vec![];
+        let mut previous=crate::counters::read().0;
+        let start=Instant::now();
+        let mut next=1000;
         let mut child=std::process::Command::new(&tool).current_dir(crate::system::dir())
             .creation_flags(0x08000000).arg("--process_id").arg(pid.to_string())
             .args(["--timed","60","--terminate_after_timed","--v1_metrics","--no_console_stats","--output_file"])
             .arg(&path).spawn()?;
-        let start=Instant::now();
         loop{
+            let elapsed=start.elapsed().as_millis() as u64;
+            if elapsed>=next {
+                let (ticks,memory)=crate::counters::read();
+                let cpu=previous.zip(ticks).and_then(|(a,b)|satzcore::cpu(a,b));
+                previous=ticks;
+                samples.push((elapsed,cpu,gpu.as_ref().and_then(|g|g.usage()),memory.map(|m|m.0>>20)));
+                next=(elapsed/1000+1)*1000;
+            }
             if let Some(exit)=child.try_wait()?{
                 if !exit.success(){return Err(format!("PresentMon failed ({exit}). Check session permissions and console tool version.").into())}
                 break
@@ -90,7 +102,11 @@ pub fn timed_capture(arg:&str,target:f64)->Result<String>{
             }
             std::thread::sleep(Duration::from_millis(250));
         }
-        crate::files::frames(&path,target)
+        if crate::process::identify(pid)?!=identity{return Err("Process changed during capture. Discarding comparison.".into())}
+        let result=crate::files::analyze(&path,target,&samples)?;
+        let mut db=crate::storage::open()?;
+        crate::storage::store_session(&mut db,&format!("Timed host capture • target {target} FPS • {} load samples",samples.len()),&samples)?;
+        Ok(result)
     })();
     if result.is_ok(){
         let _=std::fs::remove_file(&path);

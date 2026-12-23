@@ -22,3 +22,17 @@ pub fn verify(ui:&Dashboard){
     assert!(colors[2]>500,"Missing Speed S artwork {colors:?}");
     assert!(colors[3]>100,"Missing Boost control {colors:?}");
 }
+
+// Fixtures are restricted to the isolated smoke-test profile.
+pub fn trace_fixture(){
+    assert!(std::env::args().any(|s|s=="--smoke-test"));
+    let path=crate::storage::directory().join("synthetic.csv");
+    let mut input=String::from("ProcessID,TimeInSeconds,MsBetweenPresents\n");
+    for i in 0..1000{
+        input+=&format!("42,{},{}\n",i as f64*0.0025,if i==777{25.0}else{2.5});
+    }
+    std::fs::write(&path,input).unwrap();
+    let report=crate::files::analyze(&path,400.,&[(2000,Some(60.),None,Some(10240))]).unwrap();
+    assert!(report.contains("1–2s   25.00 ms max") && report.contains("CPU 60%") && report.contains("First recorded baseline"));
+    std::fs::remove_file(path).unwrap();
+}

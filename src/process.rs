@@ -18,9 +18,14 @@ pub fn list(by_memory:bool)->Result<String>{
         let ratio=used as f64/total as f64;
         text+=&format!("Physical memory {:.1}% in use. {}\n",ratio*100.,if ratio>0.85{"Review large apps before closing. Usage alone does not prove pressure."}else{"No blanket memory purge recommended."});
     }
+    let db=crate::storage::open()?;
     for p in rows.iter().take(150){
+        let class=if !supported(&p.name().to_string_lossy().to_ascii_lowercase()) || p.start_time()==0{"Protected"}
+            else if let Some(path)=p.exe().and_then(|s|s.canonicalize().ok()){
+                match policy(&db,&path)?.as_str(){"protect"=>"User protected","review"=>"Boost review","ask"=>"Optional",_=>"Unknown"}
+            }else{"Unverified"};
         let io=p.disk_usage();
-        text+=&format!("\nPID {:>6}    {:>5.1}%    {:>5} MiB    {:>6} KiB    {}",p.pid(),p.cpu_usage()/cores,p.memory()>>20,(io.read_bytes+io.written_bytes)>>10,p.name().to_string_lossy());
+        text+=&format!("\nPID {:>6}    {:>5.1}%    {:>5} MiB    {:>6} KiB    {class}    {}",p.pid(),p.cpu_usage()/cores,p.memory()>>20,(io.read_bytes+io.written_bytes)>>10,p.name().to_string_lossy());
     }
     Ok(text)
 }
@@ -48,12 +53,16 @@ pub fn review(input:&str,close:bool)->Result<String>{
     let identity=identify(pid)?;
     let name=identity.0.file_name().ok_or("No filename")?.to_string_lossy().to_ascii_lowercase();
     let rule=policy(&crate::storage::open()?,&identity.0)?;
-    let permitted=supported(&name) && rule!="protect";
+    let permitted=supported(&name) && matches!(rule.as_str(),"ask"|"review") && identity.1!=0;
     let detail=format!("PID {pid}\n{}\nStarted at Unix time {}\n{}",identity.0.display(),identity.1,if permitted {"Eligible for a graceful window close."}else{"Protected from closure."});
-    if !close{return Ok(detail)}
+    if !close{
+        let signer=crate::files::signature(&identity.0).unwrap_or_else(|e|format!("Signature unavailable: {e}"));
+        if identify(pid)?!=identity{return Err("Process changed during review".into())}
+        return Ok(format!("{detail}\nRule   {rule}\n{signer}"))
+    }
     if !permitted || identity.1==0 {return Err("Only supported desktop applications can be closed.".into())}
     if !crate::confirm(&format!("{detail}\nSave your work. Request closure of one visible window?")){return Ok("Canceled".into())}
-    if policy(&crate::storage::open()?,&identity.0)?=="protect" || identify(pid)?!=identity{return Err("Identity changed. Closure canceled.".into())}
+    if policy(&crate::storage::open()?,&identity.0)?!=rule || identify(pid)?!=identity{return Err("Identity changed. Closure canceled.".into())}
     let mut request=Request{pid,sent:false,probe:false};
     unsafe{EnumWindows(Some(close_window),&mut request as *mut Request as isize);}
     Ok(if request.sent{"Close request sent. The application may still be running."}else{"No eligible visible window. Nothing was closed."}.into())
