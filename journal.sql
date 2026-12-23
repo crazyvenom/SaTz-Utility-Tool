@@ -1,0 +1,12 @@
+-- Separate protected local database. No portable imports.
+CREATE TABLE IF NOT EXISTS changes (
+ id INTEGER PRIMARY KEY,
+ session_id TEXT NOT NULL,
+ target TEXT NOT NULL,
+ old_state TEXT NOT NULL,
+ requested TEXT NOT NULL,
+ phase TEXT NOT NULL CHECK(phase IN ('prepared','applied','restored','conflict','failed')),
+ temporary INTEGER NOT NULL CHECK(temporary IN (0,1)),
+ created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pending ON changes(temporary,phase,id);

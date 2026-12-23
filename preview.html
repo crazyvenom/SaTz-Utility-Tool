@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>SaTzCore • Interactive concept</title>
+<style>
+*{box-sizing:border-box}body{background:#050b13;color:#f4f8ff;font:16px "Segoe UI",Arial,sans-serif;margin:0}header,nav,section,article,footer,.row,button{display:flex;align-items:center}header{height:68px;padding:0 2%;border-bottom:1px solid #324659;justify-content:space-between}#logo{width:306px;max-width:100%;height:54px;background:url(assets/dashboard.png) -15px -4px/1250px auto no-repeat}small,sub{color:#b8cfe2;font-size:.88rem}button{background:#101c2b;color:inherit;border:1px solid #3a5268;border-radius:10px;padding:16px;cursor:pointer;font-family:inherit;font-size:inherit;font-weight:600;gap:14px;justify-content:center}button:hover,button:focus-visible{border-color:cyan;background-color:#143656}button:focus-visible{outline:2px solid white}button svg{width:27px;height:27px;stroke:#00efff;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}nav{background:#08111c;flex-direction:column;align-items:stretch;padding:34px 10px;gap:6px;border-right:1px solid #233042}nav button{background:transparent;border-color:transparent;justify-content:start;font-weight:500}nav button svg{stroke:currentColor}nav button:first-child{background:linear-gradient(90deg,#075980,#0b234b);border-color:#057ead;box-shadow:inset 3px 0 #00e6ff}
+main{display:grid;grid-template-columns:clamp(175px,16vw,245px) minmax(0,1fr);min-height:calc(100vh - 68px)}#page{padding:0 2.4% 25px}.hero{position:relative;isolation:isolate;min-height:clamp(270px,27vw,490px);display:flex;flex-direction:column;justify-content:center;align-items:start;gap:20px;overflow:hidden}.hero:before{content:'';position:absolute;inset:0 0 0 36%;background:url(assets/dashboard.png) 100% 14%/225% auto no-repeat;mask-image:linear-gradient(90deg,transparent,#000 28%);z-index:-1}.hero:after{content:'';position:absolute;inset:0;background:linear-gradient(0deg,#050b13,transparent 27%),linear-gradient(90deg,#050b13 28%,transparent 59%);z-index:-1}
+h1{font-size:clamp(34px,4vw,72px);margin:0;letter-spacing:-.04em}h3{font-size:.78rem;letter-spacing:.24em;text-transform:uppercase;display:flex;align-items:center;gap:14px}h3:before{content:'';background:cyan;width:42px;height:3px}.row{gap:18px;flex-wrap:wrap}.row button{padding:11px 15px;background:#071523ed}#record,#gaming[aria-pressed=true],dialog button{border-color:#05daed}i{height:19px;width:19px;border-radius:50%;background:#a9bdcf;display:block}#gaming[aria-pressed=true] i{background:cyan}#record:before{content:'◉';color:cyan}#record[aria-pressed=true]:before{color:#ff9579}section{border:1px solid #324659;border-radius:16px;background:linear-gradient(#192a3b,#0b1624);padding:22px 0}article{flex:1;min-width:0;flex-wrap:wrap;justify-content:space-between;padding:0 2.4%;gap:10px}article+article{border-left:1px solid #567}article b{font-size:clamp(20px,2.4vw,44px)}article small{display:block;margin-top:5px}article svg{width:100%;height:52px}footer{gap:4%;margin:24px 0}footer>div{flex:1}#quick{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:28px}#quick button{min-height:90px;background:linear-gradient(#142131,#0b1623)}#boost{border-radius:50%;width:clamp(145px,15vw,220px);aspect-ratio:1;border:4px solid cyan;outline:2px solid #00cded;outline-offset:6px;box-shadow:0 0 34px #00eeff42,inset 0 0 30px #00eeff33;font-size:clamp(22px,2vw,34px);margin:10px 4%;background:#06131f;display:grid;gap:2px;align-content:center}#boost svg{margin:auto;width:36px;height:36px}dialog{background:#101e2e;color:white;border:1px solid #4784ad;border-radius:16px;padding:25px;width:min(470px,90%)}dialog::backdrop{background:#030810c9}dialog p{line-height:1.6;color:#c3d5e8}dialog button{margin-left:auto}#status{display:block;min-height:24px}
+@media(max-width:960px){main{display:block}nav{flex-flow:row;overflow:auto;padding:7px}nav button{padding:8px;font-size:14px}nav svg{display:none}.hero:before{display:none}#quick button{flex-direction:column}header small{max-width:33%}}
+@media(max-width:680px){header{height:auto;flex-wrap:wrap;padding:8px}header small{max-width:none}.hero:before{display:none}section,footer{display:grid;gap:18px}article+article{border:0}#quick{grid-template-columns:1fr}#quick button{flex-direction:row;min-height:50px}#boost{justify-self:center}.row{gap:8px}}
+</style>
+<header><div id="logo" role="img" aria-label="SaTzCore"></div><small>Interactive preview · Simulated data</small></header>
+<main><nav aria-label="Sections"></nav><div id="page">
+<div class="hero"><h3>Selected profile</h3><h1>Maximum Gaming</h1><div class="row"><strong>Gaming Mode</strong><button id="gaming" aria-label="Gaming Mode" aria-pressed="false"><i></i>OFF</button><button id="record" aria-pressed="false">Record session</button></div></div>
+<section aria-label="Sample metrics"></section>
+<footer><div><h3>Quick actions</h3><div id="quick"></div></div><button id="boost">Boost<br>My PC</button></footer>
+<small id="status" role="status">Preview only. Actions here do not change your PC.</small></div></main>
+<dialog><small>SaTzCore / Design preview</small><h2></h2><p></p><form method="dialog"><button>Back to dashboard</button></form></dialog>
+<script>
+const $=q=>document.querySelector(q), modal=$('dialog');
+function explain(name,description){$('dialog h2').textContent=name;$('dialog p').textContent=description;modal.showModal()}
+function icon(d){return '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+d+'"/></svg>'}
+const items=[
+['Dashboard','M2 10L12 2L22 10M5 9V21H10V14H14V21H19V9','Use the switches here to preview a session. Nothing will be applied to Windows.'],
+['Gaming','M3 8Q4 5 8 6H16Q20 5 21 9L23 18Q22 22 17 16H7Q2 22 1 18ZM6 11H10M8 9V13M16 10H17M18 12H19','Choose Valorant or MuMu manually. Verify the list of temporary changes before enabling a profile. Exit restores those settings.'],
+['Processes','M3 20H21M6 16V9M12 16V4M18 16V12','Review CPU and memory usage, protect apps and approve graceful closure individually.'],
+['Security','M12 2L21 6Q21 17 12 22Q3 17 3 6ZM8 12L11 15L16 9','Scans start only on request. Review each detection before taking action.'],
+['Cleanup','M4 6H20M9 6V3H15V6M6 6L7 21H17L18 6M10 10V17M14 10V17','Preview eligible temporary files. Keep downloads and shader caches protected.'],
+['Hardware','M2 4H22V17H2ZM12 17V21M7 21H17','Check live sensors and device availability. The numbers on this page are examples.'],
+['Tools','M3 4L9 10L7 12L2 6ZM9 10L21 21M3 21L11 13M14 10L20 4','Open benchmarks, startup management, driver review, file analysis and recovery.'],
+['Settings','M3 6H21M3 12H21M3 18H21M7 4V8M16 10V14M10 16V20','Set retention by category, manage local profiles and review updates at launch.'],
+['Clean RAM','M2 5H22V17H2ZM6 9V13M10 9V13M14 9V13M18 9V13M5 17V20M10 17V20M15 17V20M20 17V20','Review memory pressure first. No applications will be closed in this preview.'],
+['Virus Scan','','Choose a file, folder or drive in the planned scanner. No files are read or uploaded by this preview.'],
+['Clean Junk','','Review the estimated recovery and selected files before cleanup. No files have been deleted.']];
+items[9][1]=items[3][1];items[10][1]=items[4][1];
+items.forEach(([title,d,msg],index)=>{let b=document.createElement('button');b.innerHTML=icon(d)+title;b.onclick=()=>explain(title,msg);$(index<8?'nav':'#quick').append(b)});
+$('#boost').insertAdjacentHTML('afterbegin',icon('M14 2L4 14H11L9 22L20 9H13Z'));
+$('#boost').onclick=()=>explain('Boost My PC','Planned review • Check memory pressure, list approved background apps and estimate temporary storage. No changes have been made.');
+[['CPU','Ryzen 5 5600','12%','#009aff'],['GPU','RTX 3060','8%','#00ceff'],['RAM','32 GB installed','10.2 GB','#00efdc']].forEach(([name,sub,value,color],i)=>{
+let path='M0 41 '+Array.from({length:32},(_,j)=>'L'+(j+1)*10+' '+Math.round(32-7*Math.sin((i+1)*j/3)-12*Math.sin(j*1.6)**6)).join(' ');
+$('section').insertAdjacentHTML('beforeend',`<article><div><strong>${name}</strong><small>${sub}</small></div><b>${value}</b><svg viewBox="0 0 320 55" preserveAspectRatio="none"><defs><linearGradient id="g${i}" x2="0" y2="1"><stop stop-color="${color}"/><stop offset="1" stop-color="${color}" stop-opacity=".03"/></linearGradient></defs><path d="${path}V55H0Z" fill="url(#g${i})"/><path d="${path}" fill="none" stroke="${color}" stroke-width="2.3"/></svg></article>`)});
+let started=0;
+function toggle(b){let on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',String(on));return on}
+$('#gaming').onclick=function(){let on=toggle(this);this.lastChild.nodeValue=on?'ON':'OFF';$('#status').textContent=on?'Preview • Gaming Mode on. No Windows settings changed.':'Preview • Gaming Mode off. No changes to restore.'};
+$('#record').onclick=function(){let on=toggle(this);this.textContent=on?'Stop recording':'Record session';if(on){started=Date.now();$('#status').textContent='Demo timer running. No screen or system data is captured.'}else{$('#status').textContent='Demo timer stopped.';explain('Session summary',Math.floor((Date.now()-started)/1000)+' seconds elapsed. This walkthrough records elapsed time only.')}};
+</script></html>

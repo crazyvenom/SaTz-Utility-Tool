@@ -1,0 +1,16 @@
+/target/
+/dist/
+/data/
+/reports/
+/backups/
+/quarantine/
+/models/
+.env*
+*.db*
+*.sqlite*
+*.log
+*.pfx
+*.key
+*.exe
+*.dmp
+__pycache__/
