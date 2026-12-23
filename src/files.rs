@@ -54,6 +54,7 @@ pub fn inspect(path:&Path,duplicates:bool)->Result<String>{
 }
 
 pub fn scan(path:&Path,engine:&str)->Result<String>{
+    crate::scanner::local(path)?;
     if engine=="Defender" && crate::preferences::Prefs::load()?.get("privacy")=="Local only"{
         return Err("Local only skips Defender because Windows may submit samples. Use ClamAV or YARA.".into())
     }
@@ -160,6 +161,7 @@ mod tests{
 }
 
 pub fn signature(path:&Path)->Result<String>{
+    crate::scanner::local(path)?;
     if crate::preferences::Prefs::load()?.get("privacy")=="Local only"{return Err("Online certificate checks skipped.".into())}
     let out=crate::scanner::run(crate::system::command(r"WindowsPowerShell\v1.0\powershell.exe")
         .env("SATZ_FILE",path)
@@ -169,6 +171,7 @@ pub fn signature(path:&Path)->Result<String>{
 }
 
 pub fn yara(path:&Path)->Result<String>{
+    crate::scanner::local(path)?;
     let base=PathBuf::from(std::env::var_os("ProgramFiles").ok_or("Program Files unavailable")?).join("YARA");
     let exe=base.join("yara64.exe");
     let rules=base.join("rules.yar");
@@ -194,6 +197,7 @@ fn scan_hash(path:&Path)->Result<String>{
     Ok(format!("{hash:x}",hash=hash.finalize()))
 }
 pub fn combined(path:&Path)->Result<String>{
+    crate::scanner::local(path)?;
     if !path.is_file() || !regular(&fs::symlink_metadata(path)?) {return Err("Select a regular file".into())}
     if !crate::confirm(&format!("Analyze {} with installed Defender, ClamAV and YARA? No automatic uploads by SaTzCore. Windows protection and sample policies apply. Engines may be unavailable.",path.display())){
         return Ok("Canceled".into())
@@ -240,6 +244,7 @@ mod audit_tests{
 }
 
 pub fn reputation(path:&Path)->Result<String>{
+    crate::scanner::local(path)?;
     let prefs=crate::preferences::Prefs::load()?;
     if prefs.get("privacy")=="Local only"{return Ok("Local-only mode. No fingerprint shared.".into())}
     let hash=scan_hash(path)?;

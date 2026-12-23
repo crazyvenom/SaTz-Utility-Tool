@@ -9,7 +9,7 @@ pub fn check()->Result<()>{
     Ok(())
 }
 pub fn task(name:&str)->bool{
-    matches!(name,"Virus Scan"|"Scan PID"|"Multi-engine file"|"Scan folder"|"ClamAV file"|"ClamAV folder"|"YARA file"|"File signature")
+    matches!(name,"Scan startup"|"Virus Scan"|"Scan PID"|"Multi-engine file"|"Scan folder"|"ClamAV file"|"ClamAV folder"|"YARA file"|"File signature")
 }
 fn drain(mut pipe:impl Read)->std::io::Result<(Vec<u8>,bool)>{
     let mut data=Vec::new();
@@ -80,5 +80,58 @@ pub fn readiness()->Result<String>{
         super::reset();
         assert!(super::run(&mut cmd,0).unwrap_err().to_string().contains("limit"));
         assert!(super::run(&mut cmd,10).unwrap().status.success());
+    }
+}
+
+use std::{path::{Path,PathBuf,Prefix,Component},os::windows::fs::MetadataExt,sync::Mutex};
+static STARTUP:Mutex<Vec<PathBuf>>=Mutex::new(Vec::new());
+
+pub fn local(path:&Path)->Result<()>{
+    let mut parts=path.components();
+    let Some(Component::Prefix(p))=parts.next() else{return Err("Choose an absolute local path".into())};
+    let letter=match p.kind(){
+        Prefix::Disk(d)|Prefix::VerbatimDisk(d)=>d,
+        _=>return Err("Network and device paths excluded".into())
+    };
+    if parts.next()!=Some(Component::RootDir) || parts.any(|c|!matches!(c,Component::Normal(n) if !n.to_string_lossy().contains(':'))){
+        return Err("Ambiguous file path".into())
+    }
+    let root=[letter as u16,58,92,0];
+    #[link(name="kernel32")]
+    extern "system"{fn GetDriveTypeW(root:*const u16)->u32;}
+    if !matches!(unsafe{GetDriveTypeW(root.as_ptr())},2|3){return Err("Choose local fixed or removable storage.".into())}
+    for part in path.ancestors().collect::<Vec<_>>().into_iter().rev(){
+        let m=std::fs::symlink_metadata(part)?;
+        if m.file_attributes() & (0x400|0x1000)!=0{return Err("Links and offline files excluded".into())}
+    }
+    Ok(())
+}
+
+pub fn startup(arg:Option<&str>)->Result<String>{
+    if let Some(id)=arg{
+        let number=id.trim().parse::<usize>().map_err(|_|"Enter a number from Startup files.")?;
+        let path=STARTUP.lock().unwrap().get(number.wrapping_sub(1)).cloned().ok_or("Run Startup files and select a listed number.")?;
+        local(&path)?;
+        return crate::files::combined(&path)
+    }
+    STARTUP.lock().unwrap().clear();
+    let json=crate::system::powershell(r#"
+        $paths=@(Get-CimInstance Win32_StartupCommand | ForEach-Object {
+            $raw=[Environment]::ExpandEnvironmentVariables([string]$_.Command)
+            if($raw -match '^\s*"([A-Za-z]:\\[^"]+?\.exe)"(?:\s|$)' -or $raw -match '^\s*([A-Za-z]:\\[^\s"]+?\.exe)(?:\s|$)'){$matches[1]}
+        } | Sort-Object -Unique)
+        ConvertTo-Json -InputObject $paths -Compress
+    "#)?;
+    let mut paths:Vec<PathBuf>=serde_json::from_str(&json)?;
+    paths.retain(|p|local(p).is_ok() && p.is_file() && p.extension().is_some_and(|x|x.eq_ignore_ascii_case("exe")));
+    let mut report=format!("{} accessible startup executables. Entries with ambiguous paths and scripts are excluded. Enter a number and choose Scan startup to review that file only. Arguments and dependencies are outside this scan.\n",paths.len());
+    for (i,path) in paths.iter().enumerate(){report+=&format!("\n{}   {}",i+1,path.display())}
+    *STARTUP.lock().unwrap()=paths;
+    Ok(report)
+}
+#[test] fn file_scope(){
+    assert!(local(&crate::system::dir().join("whoami.exe")).is_ok());
+    for path in [r"\\server\files\a",r"\\.\pipe\foo",r"C:\foo:stream",r"C:foo",r"..\foo"]{
+        assert!(local(Path::new(path)).is_err())
     }
 }

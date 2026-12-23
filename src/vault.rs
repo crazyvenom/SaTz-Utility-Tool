@@ -31,7 +31,8 @@ fn crypt(bytes:&[u8],seal:bool)->Result<Vec<u8>>{
     }
 }
 fn roots(kind:&str)->Result<Vec<PathBuf>>{
-    if kind=="cleanup"{return Ok(vec![std::env::temp_dir()])}
+    if matches!(kind,"cleanup"|"temp-log"){return Ok(vec![std::env::temp_dir()])}
+    if kind=="crash-dump"{return Ok(vec![PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("Profile unavailable")?).join("CrashDumps")])}
     if kind!="quarantine"{return Err("Unknown recovery category".into())}
     let home=PathBuf::from(std::env::var_os("USERPROFILE").ok_or("User profile missing")?);
     Ok(vec![home.join("Downloads"),home.join("Desktop")])
@@ -51,8 +52,11 @@ fn fingerprint(bytes:&[u8])->String{format!("{:x}",Sha256::digest(bytes))}
 fn eligible(name:&str,meta:&fs::Metadata,kind:&str)->bool{
     if !clean_name(name)||!meta.is_file()||meta.len()>LIMIT||meta.file_attributes()&(REPARSE|1|2|4)!=0 {return false}
     if kind=="quarantine"{return true}
-    name.to_ascii_lowercase().ends_with(".tmp") &&
-        meta.modified().ok().and_then(|t|t.elapsed().ok()).is_some_and(|t|t.as_secs()>604800)
+    let (suffix,days)=match kind{
+        "cleanup"=>(".tmp",7),"temp-log"=>(".log",30),"crash-dump"=>(".dmp",30),_=>return false
+    };
+    name.to_ascii_lowercase().ends_with(suffix) &&
+        meta.modified().ok().and_then(|t|t.elapsed().ok()).is_some_and(|t|t.as_secs()>days*86400)
 }
 fn store_dir()->Result<PathBuf>{
     let p=storage::local().join("Recovery");
@@ -180,15 +184,56 @@ fn restore_to(boxdir:&Path,id:&str,kind:&str,allowed:&[PathBuf],approve:impl FnO
     if data!=readback{return Err("Verification failed. Recovery copy retained.".into())}
     Ok(format!("Restored and verified {}. Recovery copy retained.",path.display()))
 }
-pub fn restore(id:&str,kind:&str)->Result<String>{restore_to(&store_dir()?,id.trim(),kind,&roots(kind)?,confirm)}
+pub fn restore(id:&str,kind:&str)->Result<String>{
+    let dir=store_dir()?;
+    let id=id.trim();
+    if kind=="cleanup"{
+        let header=unpack(&dir,id)?.0;
+        let actual=header["kind"].as_str().ok_or("Missing category")?;
+        if !matches!(actual,"cleanup"|"temp-log"|"crash-dump"){return Err("Use Restore item for quarantine.".into())}
+        return restore_to(&dir,id,actual,&roots(actual)?,confirm)
+    }
+    restore_to(&dir,id,kind,&roots(kind)?,confirm)
+}
+pub fn estimate(kind:&str)->Result<String>{
+    let root=roots(kind)?.remove(0);
+    checked_dir(&root)?;
+    let mut count=0;
+    let mut bytes=0u64;
+    let mut skipped=0;
+    for item in fs::read_dir(&root)?{
+        let Ok(file)=item else{skipped+=1;continue};
+        let Ok(m)=file.metadata() else{skipped+=1;continue};
+        if file.file_name().to_str().is_some_and(|name|eligible(name,&m,kind)){
+            count+=1;
+            bytes+=m.len()
+        }
+    }
+    Ok(format!("{kind}   {count} candidates   {:.2} MiB   {skipped} read errors\n{}",bytes as f64/1048576.,root.display()))
+}
+pub fn summary()->Result<String>{
+    let mut s=String::from("Top-level files up to 64 MiB. Temporary .tmp files older than 7 days, temporary .log files and crash .dmp files older than 30 days. Names, streams, links and locks are rechecked during staging. Recovery copies take disk space.\n");
+    for kind in ["cleanup","temp-log","crash-dump"]{
+        s+=&format!("\n{}\n",estimate(kind).unwrap_or_else(|e|format!("{kind} unavailable • {e}")));
+    }
+    Ok(s)
+}
 pub fn move_selected(kind:&str)->Result<String>{
     let dirs=roots(kind)?;
-    let selected=rfd::FileDialog::new().set_directory(&dirs[0]).pick_files().ok_or("Canceled")?;
+    checked_dir(&dirs[0])?;
+    let mut picker=rfd::FileDialog::new().set_directory(&dirs[0]);
+    if kind!="quarantine"{
+        let message=estimate(kind)?;
+        if !confirm(&format!("{message}\nSelect files for reversible staging? Each item needs approval. These files can contain diagnostics. Backups consume disk space.")){return Ok("Canceled".into())}
+        picker=picker.add_filter(kind,&[match kind{"cleanup"=>"tmp","temp-log"=>"log",_=>"dmp"}]);
+    }
+    let selected=picker.pick_files().ok_or("Canceled")?;
+    if selected.len()>25{return Err("Choose up to 25 items per operation.".into())}
     let boxdir=store_dir()?;
     let mut report=vec![];
     for path in selected.iter().take(25){
         let Some(root)=dirs.iter().find(|r|path.parent()==Some(r.as_path())) else{
-            report.push("Skipped. Use top-level Downloads or Desktop for quarantine and the user temp folder for cleanup.".to_string());continue
+            report.push("Skipped. Select only files directly inside the offered folder.".to_string());continue
         };
         let name=path.file_name().and_then(|s|s.to_str()).ok_or("Invalid name")?;
         report.push(stage(root,name,kind,confirm,&boxdir).unwrap_or_else(|e|format!("Skipped {name}: {e}")));
@@ -247,6 +292,19 @@ pub fn list()->Result<String>{
     fs::write(&sealed,bytes).unwrap();
     assert!(unpack(&temp,id).is_err());
     fs::remove_file(src).unwrap();fs::remove_file(sealed).unwrap();fs::remove_file(temp.join(format!("{id}.receipt"))).unwrap();fs::remove_dir(temp).unwrap();
+ }
+ #[test] fn category_limits(){
+    let path=std::env::temp_dir().join(format!("satz-age-{}.log",std::process::id()));
+    let file=fs::File::create_new(&path).unwrap();
+    assert!(!eligible("old.log",&file.metadata().unwrap(),"temp-log"));
+    file.set_modified(std::time::SystemTime::now()-std::time::Duration::from_secs(31*86400)).unwrap();
+    drop(file);
+    let meta=fs::metadata(&path).unwrap();
+    assert!(eligible("old.log",&meta,"temp-log"));
+    assert!(!eligible("old.log",&meta,"crash-dump"));
+    assert!(eligible("old.dmp",&meta,"crash-dump"));
+    assert!(!eligible("old.dmp",&meta,"cleanup"));
+    fs::remove_file(path).unwrap();
  }
  #[test] fn names(){for name in ["..","folder/file","a:b","foo\\bar","a."]{assert!(!clean_name(name))}}
 }
