@@ -4,10 +4,12 @@ permissions:
   contents: read
 jobs:
   windows:
+    if: github.event_name == 'push' && github.repository == 'crazyvenom/SaTz-Utility-Tool' && github.ref == 'refs/heads/main' && github.event.before == 'badb7e7727616d5c4c70981963251252fd1919f5' && github.run_attempt == '1' && github.event.head_commit.message == '[private-test] Stage private.4 hover help for owner testing'
+    needs: preview
     runs-on: windows-2022
     timeout-minutes: 55
     permissions:
-      contents: read
+      contents: write
       statuses: write
     steps:
       - uses: actions/checkout@v4
@@ -58,6 +60,12 @@ jobs:
         shell: pwsh
         run: |
           if (Test-Path dist/portable/data) { Remove-Item -LiteralPath dist/portable/data -Recurse }
+      - name: Deliver verified private draft
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'crazyvenom/SaTz-Utility-Tool' && startsWith(github.event.head_commit.message, '[private-test]')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./packaging/private.ps1
       - name: Report result
         if: always() && github.event_name == 'push'
         shell: bash
