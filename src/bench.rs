@@ -22,7 +22,8 @@ pub fn cpu()->Result<String>{
         std::hint::black_box(Sha256::digest(std::hint::black_box(&data)));
         n+=1;
     }
-    let report=format!("Single-thread SHA-256 throughput   {:.1} MiB/s\nCompare repeated runs under the same load.",n as f64/start.elapsed().as_secs_f64());
+    let rate=n as f64/start.elapsed().as_secs_f64();
+    let report=crate::insights::compare(&crate::storage::open()?,"Single-thread SHA-256","MiB/s",rate)?;
     crate::storage::log("benchmark",&report)?;
     Ok(report)
 }
@@ -49,7 +50,8 @@ pub fn memory()->Result<String>{
         std::hint::black_box(&b);
         std::mem::swap(&mut a,&mut b);
     }
-    let result=format!("32 MiB × 64 sequential copies    {:.2} GiB/s\nCached memory copy throughput. Compare under the same conditions.",2./time.elapsed().as_secs_f64());
+    let rate=2./time.elapsed().as_secs_f64();
+    let result=crate::insights::compare(&crate::storage::open()?,"32 MiB × 64 cached copies","GiB/s",rate)?;
     crate::storage::log("benchmark",&result)?;
     Ok(result)
 }

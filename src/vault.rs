@@ -14,6 +14,7 @@ extern "system"{
 #[link(name="kernel32")]
 extern "system"{
     fn LocalFree(mem:*mut c_void)->*mut c_void;
+    fn GetFileInformationByHandleEx(file:*mut c_void,class:u32,info:*mut c_void,size:u32)->i32;
     fn SetFileInformationByHandle(file:*mut c_void,class:u32,info:*const c_void,size:u32)->i32;
 }
 fn crypt(bytes:&[u8],seal:bool)->Result<Vec<u8>>{
@@ -64,16 +65,44 @@ fn protected_path(dir:&Path,name:&str)->Result<PathBuf>{
     if !clean_name(name){return Err("Invalid filename".into())}
     Ok(dir.join(name))
 }
+// Only the primary data stream is backed up. Reject multiple names and
+// additional data streams. A quarantine restore writes a fresh Internet zone.
+fn single_source(file:&fs::File,kind:&str)->Result<()>{
+    let mut data=[0u64;512];
+    let handle=file.as_raw_handle();
+    for class in [1,7] { // FileStandardInfo and FileStreamInfo
+        if unsafe{GetFileInformationByHandleEx(handle,class,data.as_mut_ptr().cast(),4096)}==0{
+            return Err(std::io::Error::last_os_error().into())
+        }
+        if class==1 && data[2] as u32!=1{return Err("Multiple file names are unsupported".into())}
+    }
+    let bytes=unsafe{std::slice::from_raw_parts(data.as_ptr().cast::<u8>(),4096)};
+    let mut entry=bytes;
+    loop{
+        if entry.len()<24{return Err("Missing stream information".into())}
+        let next=u32::from_le_bytes(entry[..4].try_into()?) as usize;
+        let n=u32::from_le_bytes(entry[4..8].try_into()?) as usize;
+        if n%2!=0 || n>entry.len()-24{return Err("Invalid stream length".into())}
+        let name=String::from_utf16(&entry[24..24+n].chunks_exact(2).map(|p|u16::from_le_bytes([p[0],p[1]])).collect::<Vec<_>>())?;
+        if name!="::$DATA" && !(kind=="quarantine" && name==":Zone.Identifier:$DATA"){
+            return Err("Additional file data streams cannot be recovered. Original retained.".into())
+        }
+        if next==0{return Ok(())}
+        if next<24+n || next>=entry.len(){return Err("Invalid stream offset".into())}
+        entry=&entry[next..];
+    }
+}
 fn stage(root:&Path,name:&str,kind:&str,approve:impl FnOnce(&str)->bool,boxdir:&Path)->Result<String>{
     let path=protected_path(root,name)?;
     let mut original=OpenOptions::new().read(true).access_mode(0x80010000).share_mode(0).custom_flags(0x00200000).open(&path)?;
     let meta=original.metadata()?;
     if !eligible(name,&meta,kind){return Err("Ineligible, linked or protected item, or larger than 64 MiB.".into())}
+    single_source(&original,kind)?;
     let mut bytes=vec![];
     original.read_to_end(&mut bytes)?;
     let hash=fingerprint(&bytes);
     let id=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis().to_string();
-    if !approve(&format!("Move {} into encrypted {kind}?\n{} bytes   SHA-256 {hash}\nThe original will be removed after verification. Recovery ID {id}.",path.display(),bytes.len())){return Ok("Canceled".into())}
+    if !approve(&format!("Move {} into encrypted {kind}?\n{} bytes   SHA-256 {hash}\nThe original will be removed after verification. Recovery ID {id}. Only file contents are backed up. Restoration replaces download metadata with an Internet warning for quarantine.",path.display(),bytes.len())){return Ok("Canceled".into())}
     let mut payload=serde_json::to_vec(&serde_json::json!({"kind":kind,"name":name,"root":root.to_str().ok_or("Unicode path required")?,"hash":hash,"id":id}))?;
     payload.push(10);
     payload.extend_from_slice(&bytes);
@@ -97,6 +126,7 @@ fn stage(root:&Path,name:&str,kind:&str,approve:impl FnOnce(&str)->bool,boxdir:&
     let mut persisted=vec![];
     approval.read_to_end(&mut persisted)?;
     if crypt(&persisted,false)?!=receipt.as_bytes(){return Err("Receipt verification failed. Source retained.".into())}
+    single_source(&original,kind)?;
     // FileDispositionInfo uses a BOOL. This retires only the already-open file.
     let delete=1i32;
     if unsafe{SetFileInformationByHandle(original.as_raw_handle(),4,(&delete as *const i32).cast(),4)}==0{
@@ -191,6 +221,15 @@ pub fn list()->Result<String>{
     fs::create_dir(&temp).unwrap();
     let src=temp.join("fixture.txt");
     fs::write(&src,b"benign fixture").unwrap();
+    let alias=temp.join("alias.txt");
+    fs::hard_link(&src,&alias).unwrap();
+    assert!(stage(&temp,"fixture.txt","quarantine",|_|true,&temp).is_err());
+    fs::remove_file(alias).unwrap();
+    let stream=temp.join("fixture.txt:additional");
+    fs::write(&stream,b"metadata").unwrap();
+    assert!(stage(&temp,"fixture.txt","quarantine",|_|true,&temp).is_err());
+    assert_eq!(fs::read(&stream).unwrap(),b"metadata");
+    fs::remove_file(stream).unwrap();
     assert_eq!(stage(&temp,"fixture.txt","quarantine",|_|false,&temp).unwrap(),"Canceled");
     assert!(src.exists());
     let info=stage(&temp,"fixture.txt","quarantine",|_|true,&temp).unwrap();

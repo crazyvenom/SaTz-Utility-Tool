@@ -28,24 +28,22 @@ Use Windows x64 with stable Rust MSVC, Visual Studio C++ build tools and a Windo
 
 The app runs with your current permissions. Use a standard account. The High Performance switch makes a real temporary Windows power plan change after confirmation. Switching it off or closing the app attempts to restore the previous plan. An externally changed power plan is preserved. Closure of an application cannot be undone. The Settings page offers a recovery retry.
 
-## Try a development build
+## Distribution
 
-Open the successful Windows run under [Actions](https://github.com/crazyvenom/SaTz-Utility-Tool/actions) and download the SaTzCore-Windows-x64 artifact while signed into GitHub. Extract the full ZIP. Use one option.
-
-- For portable use, keep the portable folder intact, including portable.flag. Run SaTzCore-Portable.exe in a writable location.
-- For a per-user installation, run SaTzCore-Setup.exe. The installer adds Start menu and desktop shortcuts.
-
-The build is unsigned. Verify its source and the artifact before running. No paid API or sign-in is required by the desktop utility. Opening the app checks this repository for stable release tags. It never downloads or launches an update automatically.
+[Actions](https://github.com/crazyvenom/SaTz-Utility-Tool/actions) tests an unsigned per-user installer and portable package on a hosted Windows runner. The workflow does not publish these executables. Update discovery checks GitHub for stable releases on launch. No automatic download or installation is enabled.
 
 ## What the controls do
 
-- **Record session** records CPU, GPU where available and peak RAM in a local summary. No audio, screen or game capture. Select Gaming to enter a renderer PID and capture 60 seconds using the optional [PresentMon console](https://github.com/GameTechDev/PresentMon) installed at Program Files/PresentMon/PresentMon.exe, or import a single-process PresentMon CSV for separate frame timing analysis.
-- **Clean RAM** opens a memory review. **Trim SaTzCore** reduces this utility’s own working set on request. **Clean Junk** estimates eligible files. Windows Disk Cleanup handles the removal prompt.
+- **Record session** stores a summary and up to 43,200 timed CPU, GPU and RAM samples locally. Export samples writes the latest nonempty session to a new CSV. Missing readings are blank. No audio, screen or game capture. Select Gaming to enter a renderer PID and capture 60 seconds using the optional [PresentMon console](https://github.com/GameTechDev/PresentMon) installed at Program Files/PresentMon/PresentMon.exe, or import a single-process PresentMon CSV for separate frame timing analysis.
+- **Clean RAM** opens a memory review. **Trim SaTzCore** reduces this utility’s own working set on request. **Clean Junk** estimates eligible files. Review cleanup can stage selected top-level .tmp files older than seven days in your temp directory. Encrypted copies still occupy space. For space reclamation review Windows Disk Cleanup.
 - **Boost My PC** reviews desktop apps you add by process ID on the Processes page. Rules apply to the executable path. Review the list before sending graceful window-close requests. **Protect PID** removes that path from future batches. No forced termination.
 - **Multi-engine file** combines individual engine reports and signature information. Review every reported error. An unavailable or failed scan is inconclusive.
 - **Virus Scan** requests a Defender custom scan without remediation. Existing Windows protection and cloud policies act independently. Confirm before scanning private material. Optional ClamAV requires ClamAV/clamscan.exe in Program Files with current definitions. YARA requires YARA/yara64.exe and trusted YARA/rules.yar there. Engines and definitions are not bundled. The VirusTotal button offers a browser lookup by file hash only.
+- **Recovery log** lists local backup IDs. Restore item handles quarantine and Restore cleanup handles temporary files. Quarantine accepts eligible files directly in Desktop or Downloads. Each move requires approval and is limited to 64 MiB. Keep the original Windows account and recovery folder. Restoration preserves the file contents and sets an Internet warning on quarantine restores. Original timestamps, access rules and download metadata are outside the backup. Existing files cannot be overwritten.
+- **Settings** cycles through profile, memory, sampling, privacy and recording options. Recording defaults to manual. Session mode follows manual Gaming Mode. Load spikes trigger short captures at high CPU or GPU usage. A low FPS event alone does not trigger recording. Exported settings exclude close rules, update exclusions and online lookup permission.
+- **Software updates** lists WinGet candidates. Enter up to ten comma-separated package IDs and approve each separately. Exclusions apply to upgrades in SaTzCore. Installer actions can be irreversible. Repair Windows, Verify Windows and Restore point can request separate Windows elevation.
 - **Local AI** requires an existing Ollama service on loopback port 11434 with llama3.2. Only the question you enter is sent. Do not include credentials.
-- **Network test** requests permission for eight connections to 1.1.1.1 port 443. Connection timings are distinct from game latency.
+- **Network test** requests permission for eight connections to 1.1.1.1 port 443. Packet test asks before sending ICMP requests. Compare DNS asks before contacting external resolvers. These timings describe public endpoints and cannot establish game latency.
 - Save reports privately. They may contain paths, application names or event details.
 
 ## Building from source

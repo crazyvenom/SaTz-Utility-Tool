@@ -10,7 +10,9 @@ pub fn dir()->PathBuf {
     PathBuf::from(String::from_utf16_lossy(&buf[..len]))
 }
 pub fn command(name:&str)->Command {
-    let mut cmd=Command::new(dir().join(name));
+    let folder=dir();
+    let base=if name=="explorer.exe"{folder.parent().expect("Windows directory")}else{folder.as_path()};
+    let mut cmd=Command::new(base.join(name));
     cmd.current_dir(dir()).creation_flags(0x08000000);
     cmd
 }
@@ -31,6 +33,10 @@ pub fn settings(uri:&'static str)->Result<String>{
 }
 pub fn query(action:&str)->Result<String>{
     match action {
+        "GPU by process"=>powershell(include_str!("reports/gpu.ps1")),
+        "Memory details"=>powershell(include_str!("reports/pressure.ps1")),
+        "Packet test"=>if crate::confirm("Send ten ICMP echo requests to 1.1.1.1?"){powershell(include_str!("reports/packet.ps1"))}else{Ok("Canceled".into())},
+        "Compare DNS"=>if crate::confirm("Query example.com via your default DNS, Cloudflare and Google? No settings change."){powershell(include_str!("reports/dns.ps1"))}else{Ok("Canceled".into())},
         "Startup entries"=>powershell("Get-CimInstance Win32_StartupCommand | Select Name,Location | Format-Table -AutoSize"),
         "Scheduled tasks"=>powershell("Get-ScheduledTask | Where-Object State -ne Disabled | Sort TaskName | Select TaskName, State | Format-Table -AutoSize"),
         "Services"=>powershell("Get-Service | Where-Object Status -eq Running | Sort DisplayName | Select DisplayName,StartType | Format-Table -AutoSize"),
@@ -38,7 +44,7 @@ pub fn query(action:&str)->Result<String>{
         "Device problems"=>powershell("Get-CimInstance Win32_PnPEntity | Where ConfigManagerErrorCode -gt 0 | Select Name,ConfigManagerErrorCode | Format-Table"),
         "Software inventory"=>powershell(r#"Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where DisplayName | Sort DisplayName | Select DisplayName,DisplayVersion,Publisher | Format-Table -AutoSize"#),
         "Store apps"=>powershell("Get-AppxPackage | Select Name, Version, NonRemovable | Sort Name | Format-Table -AutoSize"),
-        "Drives"=>powershell("Get-PhysicalDisk | Select FriendlyName,MediaType,BusType,HealthStatus,Size | Format-Table; Get-Volume | Where DriveLetter | Select DriveLetter,FileSystem,HealthStatus,SizeRemaining,Size | Format-Table"),
+        "Drives"=>powershell("Get-Partition | Where-Object DriveLetter | Select DriveLetter,DiskNumber,PartitionNumber,Size | Format-Table; Get-Disk | Select Number,FriendlyName,BusType | Format-Table; Get-PhysicalDisk | Select FriendlyName,MediaType,BusType,HealthStatus,Size | Format-Table; Get-Volume | Where DriveLetter | Select DriveLetter,FileSystem,HealthStatus,SizeRemaining,Size | Format-Table"),
         "Drive health"=>powershell("Get-PhysicalDisk | Get-StorageReliabilityCounter | Select DeviceId,Temperature,Wear,ReadErrorsTotal,WriteErrorsTotal,PowerOnHours | Format-Table"),
         "System info"=>powershell("Get-CimInstance Win32_OperatingSystem | Select Caption,Version,BuildNumber,LastBootUpTime | Format-List; Get-CimInstance Win32_Processor | Select Name,NumberOfCores,NumberOfLogicalProcessors | Format-List; Get-CimInstance Win32_VideoController | Select Name,DriverVersion,CurrentRefreshRate | Format-List"),
         "Network"=>powershell("Get-NetAdapter | Select Name,Status,LinkSpeed | Format-Table; Get-NetAdapterStatistics | Select Name,ReceivedBytes,SentBytes,ReceivedPacketErrors,OutboundPacketErrors | Format-Table"),
@@ -81,5 +87,21 @@ mod tests{
         assert!(super::dir().join(r"WindowsPowerShell\v1.0\powershell.exe").is_file());
         let answer=super::powershell("Write-Output 'SaTzCore'").unwrap();
         assert_eq!(answer,"SaTzCore");
+    }
+}
+
+#[cfg(test)]
+mod tests{
+    #[test] fn resolve_shell(){
+        let exe=super::command("explorer.exe");
+        assert_eq!(std::path::Path::new(exe.get_program()).parent(),super::dir().parent());
+    }
+    #[test] fn parse_diagnostics(){
+        for script in [include_str!("reports/packet.ps1"),include_str!("reports/dns.ps1"),include_str!("reports/gpu.ps1"),include_str!("reports/pressure.ps1")]{
+            let output=super::command(r"WindowsPowerShell\v1.0\powershell.exe")
+                .env("SATZ_SCRIPT",script)
+                .args(["-NoProfile","-NonInteractive","-Command","$ErrorActionPreference='Stop'; $null=[scriptblock]::Create($env:SATZ_SCRIPT)"]).output().unwrap();
+            assert!(output.status.success(),"{}",String::from_utf8_lossy(&output.stderr));
+        }
     }
 }

@@ -21,3 +21,10 @@ Use disposable fixtures for write tests. Run benchmark comparisons only after sa
 ## Automated coverage
 
 The workflow runs release-mode Rust tests, creates a real Slint window with software rendering, checks CPU and RAM acquisition, exercises recording and local history, then visits all eight panels. It repeats this for the portable directory and a temporary installation. The workflow also runs the HTML preview tests independently. These tests do not perform an actual close request, scan personal files, change Windows power plans or exercise physical NVIDIA hardware.
+
+## What the release checks prove
+
+- Run python tests/acceptance.py and node tests/preview.cjs alongside tests/check.py. The Python checks verify scope numbering, schema constraints, handler references and distribution policy. They do not exercise each command.
+- Windows unit tests cover additional scenarios including protected settings import, sustained pressure with gaming suppression, baseline separation, session expiry cascades, excluded packages, scanner failure states, adapter undo and encrypted recovery. Recovery uses harmless temporary text, hard links, added streams, destination conflicts and a changed sealed copy.
+- The Windows smoke test uses fresh data directories, renders with the software backend at scale factors 1, 1.25 and 1.5 across the three launches, checks dashboard color regions and records for three seconds. It requires persisted samples. Inspect the separate browser job for walkthrough results.
+- Before distribution, run the manual matrix above on Windows 10, verify optional engines with harmless test fixtures and validate administrator prompts, recovery, installation and upgrade on disposable systems. Record failed and skipped checks separately. Test both games on target hardware following PERFORMANCE.md. Do not publish private reports.
