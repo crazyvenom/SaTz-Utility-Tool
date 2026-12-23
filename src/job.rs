@@ -46,8 +46,33 @@ pub fn bind(job:&OwnedHandle,child:&mut Child)->Result<()>{
 #[test] fn worker_ends_on_drop(){
     assert_eq!(std::mem::size_of::<Extended>(),144);
     let job=limits().unwrap();
-    let mut child=crate::system::command(r"WindowsPowerShell\v1.0\powershell.exe").args(["-NoProfile","-NonInteractive","-Command","Start-Sleep -Seconds 10"]).spawn().unwrap();
+    let dir=std::env::temp_dir().join(format!("satz-job-test-{}",std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let mut child=crate::system::command(r"WindowsPowerShell\v1.0\powershell.exe")
+        .current_dir(&dir)
+        .args(["-NoProfile","-NonInteractive","-Command","[IO.File]::WriteAllText('ready','1'); Start-Sleep -Seconds 30; [IO.File]::WriteAllText('finished','1')"])
+        .spawn().unwrap();
     bind(&job,&mut child).unwrap();
+    // First prove the helper actually started. Job termination can report code
+    // zero. Verify lifetime and observable effects instead of the exit code.
+    let start=std::time::Instant::now();
+    while !dir.join("ready").exists() && start.elapsed().as_secs()<10{
+        assert!(child.try_wait().unwrap().is_none());
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(dir.join("ready").exists());
+    assert!(child.try_wait().unwrap().is_none());
     drop(job);
-    assert!(!child.wait().unwrap().success());
+    let stop=std::time::Instant::now();
+    while child.try_wait().unwrap().is_none(){
+        if stop.elapsed().as_secs()>=5{
+            let _=child.kill();
+            let _=child.wait();
+            panic!("Scanner helper outlived its job");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(!dir.join("finished").exists());
+    std::fs::remove_file(dir.join("ready")).unwrap();
+    std::fs::remove_dir(dir).unwrap();
 }
