@@ -49,3 +49,9 @@ The test machine was a hosted Windows Server 2022 runner. Live gameplay, externa
 ### Private build 0.9.0-private.2
 
 The [Windows test and delivery run](https://github.com/crazyvenom/SaTz-Utility-Tool/actions/runs/51385384461) for 52afad79edfde1bb4ca41e5d3ba7b2089e26b205 passed the 48 Rust tests, dashboard startup, PC inventory check, portable startup and installer lifecycle. It also downloaded the staged standalone executable through GitHub, matched its SHA-256 to the tested binary and ran the dashboard smoke test on that downloaded copy. Validation used a Windows Server 2022 runner. Windows 10 gameplay, NVIDIA monitoring, live engine coverage and machine-specific changes still need separate acceptance. The release remains an unpublished draft.
+
+### Private build 0.9.0-private.3
+
+The [Windows validation and delivery run](https://github.com/crazyvenom/SaTz-Utility-Tool/actions/runs/51417124362) for 39f10a0305935f8cb8d6c7bdf44e0d4060819c66 passed the Rust suite, live dashboard launch, portable startup, installation and removal. The delivery step downloaded the standalone EXE, verified its SHA-256 and repeated the smoke tests.
+
+The hosted desktop limits window size, so the exact pixel checks render the native dashboard offscreen. They cover 1920 × 1017 at 100%, 125% and 150%, 1920 × 1080 at 100% and 200%, and 1586 × 992, 1240 × 790 and 1366 × 705 at 100%. The draft includes a sample-data rendering at 1920 × 1017. Visual review confirmed the header, navigation, profile controls, cards and action labels are aligned. Windows 10 display and gameplay acceptance remain pending. The unsigned build remains a draft.
