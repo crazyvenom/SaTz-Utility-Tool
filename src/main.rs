@@ -1,5 +1,10 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod actions;
+mod preferences;
+mod insights;
+mod vault;
+mod maintenance;
+use preferences::Prefs;
 mod bench;
 mod counters;
 mod files;
@@ -93,29 +98,55 @@ fn run()->Result<(),slint::PlatformError>{
             }
         });
     }
+    let prefs=Rc::new(RefCell::new(Prefs::load().unwrap_or_default()));
+    ui.set_profile(prefs.borrow().get("profile").into());
+    if prefs.borrow().get("reminders")=="On" && ui.get_status().starts_with("Ready"){
+        if let Ok(db)=storage::open(){
+            if let Ok(due)=preferences::due(&db){
+                if !due.is_empty(){ui.set_status(format!("Due   •   {}",due.join("   /   ")).into())}
+            }
+        }
+    }
+    let monitor=Rc::new(RefCell::new(insights::Monitor::default()));
     let capture=Rc::new(RefCell::new(None::<Capture>));
     let weak=ui.as_weak();
     ui.on_navigate(move |i|{
         if let Some(ui)=weak.upgrade(){if !ui.get_busy(){navigate(&ui,i)}}
     });
     let weak=ui.as_weak();
+    let game_options=prefs.clone();
+    let game_recorded=Rc::new(std::cell::Cell::new(false));
+    let auto=game_recorded.clone();
     ui.on_game(move ||{
         let Some(ui)=weak.upgrade() else{return};
         if ui.get_busy(){return}
-        if ui.get_gaming(){recover(&ui);return}
-        if confirm("Temporarily use Windows High Performance? This can increase power use and heat. SaTzCore will restore the previous plan when you switch off or exit. No programs will be closed."){
+        if ui.get_gaming(){
+            if recover(&ui) && auto.replace(false) && ui.get_recording(){ui.invoke_capture()}
+            return
+        }
+        if game_options.borrow().get("power")=="Keep current"{
+            ui.set_gaming(true);ui.set_status("Gaming protection active   •   Power unchanged".into());
+        } else if confirm("Temporarily use Windows High Performance? This can increase power use and heat. SaTzCore will restore the previous plan when you switch off or exit. No programs will be closed."){
             match power::enable(){
                 Ok(())=>{ui.set_gaming(true);ui.set_status("Gaming Mode   •   High Performance plan verified".into())}
                 Err(e)=>{ui.set_status(format!("Cannot enable Gaming Mode: {e}").into())}
             }
         }
+        if ui.get_gaming() && !ui.get_recording() && game_options.borrow().get("record")=="Gaming session"{
+            ui.invoke_capture();auto.set(true);
+        }
     });
     let weak=ui.as_weak();
     let recorder=capture.clone();
+    let rec_options=prefs.clone();
     ui.on_capture(move ||{
         let Some(ui)=weak.upgrade() else{return};
         if ui.get_busy(){return}
+        if !ui.get_recording() && rec_options.borrow().get("record")=="Off"{
+            ui.set_status("Recording disabled in Settings".into());return
+        }
         if ui.get_recording(){
+            game_recorded.set(false);
             ui.set_recording(false);
             let report=finish(&recorder);
             navigate(&ui,1);
@@ -130,6 +161,9 @@ fn run()->Result<(),slint::PlatformError>{
     });
     let weak=ui.as_weak();
     let sensor=gpu.clone();
+    let dirty=std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let editor=dirty.clone();
+    let report_monitor=monitor.clone();
     ui.on_execute(move |label|{
         let Some(ui)=weak.upgrade() else{return};
         if ui.get_busy(){return}
@@ -138,12 +172,16 @@ fn run()->Result<(),slint::PlatformError>{
             navigate(&ui,match action.as_str(){"Clean RAM"=>2,"Virus Scan"=>3,"Clean Junk"=>4,_=>6});
         }
         ui.set_heading(label);
+        if action=="Load insights"{ui.set_report(report_monitor.borrow().report().into());return}
+        if (ui.get_gaming()||ui.get_recording()) && matches!(action.as_str(),"Profile settings"|"Recording mode"|"Import settings"|"Power behavior"|"Target FPS"|"Recovery"){
+            ui.set_report("Switch off Gaming Mode and stop recording before changing profiles or running recovery.".into());return
+        }
         if action=="Recovery"{recover(&ui);ui.set_report(ui.get_status());return}
         if action=="NVIDIA sensors"{
             ui.set_report(sensor.as_ref().as_ref().map(|g|g.details()).unwrap_or_else(||"NVIDIA sensor interface unavailable".into()).into());
             return
         }
-        if ui.get_gaming() && matches!(action.as_str(),"CPU benchmark"|"Trim SaTzCore"|"Memory benchmark"|"Local AI"|"Duplicate files"){
+        if ui.get_gaming() && matches!(action.as_str(),"Boost My PC"|"Storage benchmark"|"Multi-core CPU"|"CPU benchmark"|"Trim SaTzCore"|"Memory benchmark"|"Local AI"|"Duplicate files"){
             ui.set_report("Turn off Gaming Mode before running this intensive task.".into());return
         }
         let arg=if action=="Save report"{ui.get_report()}else{ui.get_argument()}.to_string();
@@ -151,6 +189,9 @@ fn run()->Result<(),slint::PlatformError>{
         ui.set_status(if action.starts_with("Capture "){ "PresentMon   •   60-second frame capture" }else{"Working   •   Waiting for the selected task"}.into());
         ui.set_report("Collecting results…".into());
         let target=ui.as_weak();
+        let changed=editor.clone();
+        // The Slint callback reloads validated settings on the UI thread.
+
         std::thread::spawn(move ||{
             let result=std::panic::catch_unwind(||actions::run(&action,&arg).map_err(|e|e.to_string())).unwrap_or_else(|_|Err("Task failed unexpectedly.".into()));
             let ok=result.is_ok();
@@ -159,6 +200,7 @@ fn run()->Result<(),slint::PlatformError>{
             if message.len()>65536{message=message.chars().take(32000).collect::<String>()+"\nOutput truncated."}
             let _=target.upgrade_in_event_loop(move |ui|{
                 ui.set_status(if ok{"Task finished"}else{"Review details"}.into());
+                changed.store(true,std::sync::atomic::Ordering::Release);
                 ui.set_report(message.into());ui.set_busy(false);
             });
         });
@@ -177,11 +219,22 @@ fn run()->Result<(),slint::PlatformError>{
     let mut plots:[VecDeque<f64>;3]=Default::default();
     let weak=ui.as_weak();
     let timer=Timer::default();
+
+    let mut spike_start=None::<Instant>;
+    let mut last_spike=None::<Instant>;
     let mut last_read=Instant::now()-Duration::from_secs(6);
     timer.start(TimerMode::Repeated,Duration::from_secs(1),move ||{
         let Some(ui)=weak.upgrade() else{return};
         let hidden=ui.window().is_minimized();
-        if hidden && !ui.get_recording() && last_read.elapsed()<Duration::from_millis(4900){return}
+        if dirty.swap(false,std::sync::atomic::Ordering::Acquire){
+            if let Ok(db)=storage::read_only(){if let Ok(updated)=Prefs::from_db(&db){
+                ui.set_profile(updated.get("profile").into()); prefs.replace(updated);
+            }}
+
+        }
+        let poll=prefs.borrow().get("poll").parse::<u64>().unwrap_or(1);
+        let period=if ui.get_recording(){1}else if hidden {poll.max(5)}else{poll};
+        if last_read.elapsed()<Duration::from_millis(period*1000-100){return}
         last_read=Instant::now();
         let (times,mem)=counters::read();
         let cpu=last.zip(times).and_then(|(a,b)|satzcore::cpu(a,b));
@@ -193,6 +246,17 @@ fn run()->Result<(),slint::PlatformError>{
             ui.set_ram(format!("{:.1} / {:.0} GiB",used as f64/1073741824.,total as f64/1073741824.).into());
             ui.set_memory(format!("{:.1} GiB available",(total-used) as f64/1073741824.).into());
         }else{ui.set_ram("—".into());ui.set_memory("Unavailable".into())}
+        if monitor.borrow_mut().observe(cpu,gpu,mem,&prefs.borrow(),ui.get_gaming()||ui.get_busy()){
+            match process::trim(false){Ok(_)=>ui.set_status("Sustained memory pressure   •   Trimmed SaTzCore only".into()),Err(_)=>ui.set_status("Memory pressure detected. Review running apps.".into())}
+        }
+        if !ui.get_busy() && prefs.borrow().get("record")=="Load spikes" {
+            if !ui.get_recording() && last_spike.is_none_or(|t|t.elapsed().as_secs()>90) && (cpu.unwrap_or_default()>90. || gpu.unwrap_or_default()>95.){
+                ui.invoke_capture();spike_start=Some(Instant::now());last_spike=spike_start;
+            }else if spike_start.is_some_and(|t|t.elapsed().as_secs()>=30){
+                if ui.get_recording(){ui.invoke_capture()}
+                spike_start=None;
+            }
+        }else if !ui.get_recording(){spike_start=None;}
         if let Some(c)=capture.borrow_mut().as_mut(){
             if let Some(x)=cpu{c.cpu.push(x)}
             if let Some(x)=gpu{c.gpu.push(x)}
@@ -205,7 +269,7 @@ fn run()->Result<(),slint::PlatformError>{
                 queue.push_back(v);
             }else{queue.clear()}
             if !hidden && ui.get_page()==0 {
-                let img=graph(queue,i);
+                let img=if prefs.borrow().get("charts")=="Show"{graph(queue,i)}else{Image::default()};
                 match i{0=>ui.set_cpu_plot(img),1=>ui.set_gpu_plot(img),_=>ui.set_ram_plot(img)}
             }
         }

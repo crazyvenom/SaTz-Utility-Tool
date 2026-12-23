@@ -108,7 +108,12 @@ pub fn frames(path:&Path,target:f64)->Result<String>{
     let f=satzcore::summarize(&ms,target).ok_or("No usable intervals")?;
     ms.sort_by(f64::total_cmp);
     let low=|n:Option<f64>|n.map(|v|format!("{v:.1}")).unwrap_or_else(||"Insufficient samples".into());
-    let report=format!("Target {target} FPS    •    {} intervals    •    {rejected} skipped\nAverage {:.1} FPS\n1% low {} FPS\n0.1% low {} FPS\np99 frame time {:.2} ms\nOver budget {:.1}%\nHost presentation intervals may include repeated emulator frames.",ms.len(),f.fps,low(f.low_one),low(f.low_point_one),ms[(ms.len()*99).div_ceil(100)-1],100.*f.over_budget as f64/ms.len() as f64);
+    let mut report=format!("Target {target} FPS    •    {} intervals    •    {rejected} skipped\nAverage {:.1} FPS\n1% low {} FPS\n0.1% low {} FPS\np99 frame time {:.2} ms\nOver budget {:.1}%\nHost presentation intervals may include repeated emulator frames.",ms.len(),f.fps,low(f.low_one),low(f.low_point_one),ms[(ms.len()*99).div_ceil(100)-1],100.*f.over_budget as f64/ms.len() as f64);
+    if rejected==0{
+        let db=crate::storage::open()?;
+        report+=&format!("\n\n{}",crate::insights::compare(&db,&format!("Target {target}"),"FPS",f.fps)?);
+        if let Some(low)=f.low_one{report+=&format!("\n{}",crate::insights::compare(&db,&format!("Target {target}"),"1% low",low)?);}
+    }else{report+="\nIncomplete capture. Excluded from baselines."}
     crate::storage::log("benchmark",&report)?;
     Ok(report)
 }
@@ -175,6 +180,7 @@ pub fn combined(path:&Path)->Result<String>{
     }
     if digest(path)?!=hash{return Err("File changed while scanning. Discard this report.".into())}
     if completed==0 {report.push_str("\n\nInconclusive. No scanner returned a result.")}
+    if crate::preferences::Prefs::load()?.get("privacy")=="Hash on scan"{report+=&reputation(path)?;}
     crate::storage::log("scan",&format!("Manual scan   {completed} of 3 engines returned reports. Results require review."))?;
     Ok(report)
 }
@@ -191,4 +197,15 @@ mod audit_tests{
         for name in ["a","b"]{std::fs::remove_file(dir.join(name)).unwrap()}
         std::fs::remove_dir(dir).unwrap();
     }
+}
+
+pub fn reputation(path:&Path)->Result<String>{
+    let prefs=crate::preferences::Prefs::load()?;
+    if prefs.get("privacy")=="Local only"{return Ok("Local-only mode. No fingerprint shared.".into())}
+    let hash=digest(path)?;
+    if prefs.get("privacy")=="Hash on scan" || crate::confirm(&format!("Share this fingerprint in a VirusTotal browser lookup? The file remains local.\n{hash}")){
+        crate::system::command("explorer.exe").arg(format!("https://www.virustotal.com/gui/file/{hash}")).spawn()?;
+        return Ok(format!("\nVirusTotal requested for {hash}. Review findings in the browser."))
+    }
+    Ok("Lookup canceled".into())
 }

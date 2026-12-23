@@ -59,13 +59,14 @@ pub fn review(input:&str,close:bool)->Result<String>{
     Ok(if request.sent{"Close request sent. The application may still be running."}else{"No eligible visible window. Nothing was closed."}.into())
 }
 
-pub fn trim_self()->Result<String>{
+pub fn trim_self()->Result<String>{trim(true)}
+pub fn trim(ask:bool)->Result<String>{
     #[link(name="kernel32")]
     extern "system" {
         fn GetCurrentProcess()->*mut std::ffi::c_void;
         fn SetProcessWorkingSetSize(handle:*mut std::ffi::c_void,min:usize,max:usize)->i32;
     }
-    if !crate::confirm("Trim only SaTzCore's own working set? Windows can reload these pages later. Other processes and the standby cache will not be touched."){return Ok("Canceled".into())}
+    if ask && !crate::confirm("Trim only SaTzCore's own working set? Windows can reload these pages later. Other processes and the standby cache will not be touched."){return Ok("Canceled".into())}
     let current=Pid::from_u32(std::process::id());
     let mut system=System::new();
     let mut used=||{
@@ -108,6 +109,8 @@ fn policy(db:&rusqlite::Connection,path:&std::path::Path)->Result<String>{
 
 pub fn boost()->Result<String>{
     let db=crate::storage::open()?;
+    let prefs=crate::preferences::Prefs::from_db(&db)?;
+    if prefs.get("boost")=="Review only"{return Ok(format!("{}\n{}",crate::files::junk()?,list(false)?))}
     let mut sys=System::new();
     sys.refresh_processes(ProcessesToUpdate::All,true);
     let mut targets=Vec::new();
@@ -141,6 +144,7 @@ pub fn boost()->Result<String>{
     if let (Some((a,_)),Some((b,_)))=(before,crate::counters::read().1){
         message+=&format!("\nSystem RAM used before / after: {} / {} MiB. Other activity also affects this change.",a>>20,b>>20);
     }
+    if prefs.get("boost")=="Review apps + trim" || prefs.get("memory")=="Boost only" {message+=&format!("\n{}",trim_self()?);}
     crate::storage::log("optimization",&message)?;
     Ok(format!("{message}\n\n{}\n\n{}",crate::files::junk()?,list(false)?))
 }
@@ -169,4 +173,11 @@ mod tests {
         assert!(detail.contains("Protected from closure"));
         assert!(super::review(&pid,true).is_err());
     }
+}
+
+pub fn own_memory()->String{
+    let mut sys=System::new();
+    let pid=Pid::from_u32(std::process::id());
+    sys.refresh_processes(ProcessesToUpdate::Some(&[pid]),true);
+    sys.process(pid).map(|p|format!("SaTzCore footprint   {:.1} MiB",p.memory() as f64/1048576.)).unwrap_or_else(||"Unavailable".into())
 }

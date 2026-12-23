@@ -53,6 +53,7 @@ slint::slint! {
         preferred-height: 790px;
         min-width: 970px;
         min-height: 650px;
+        in property <string> profile: "Maximum Gaming";
         in property <string> cpu: "Sampling";
         in property <string> gpu: "—";
         in property <string> ram: "—";
@@ -127,7 +128,7 @@ slint::slint! {
                         width: parent.width * 0.47;
                         alignment: center; spacing: 15px;
                         Label { height: 24px; text: "━━   SELECTED PROFILE"; color: #8ce9ff; letter-spacing: 2px; font-size: 12px; }
-                        Label { height: 60px; text: "Maximum Gaming"; font-weight: 800; font-size: min(46px,root.width * 0.035); }
+                        Label { height: 60px; text: root.profile; font-weight: 800; font-size: min(46px,root.width * 0.035); }
                         HorizontalLayout {
                             height: 46px; spacing: 10px;
                             Action { title: root.gaming ? "Gaming Mode    ON" : "Gaming Mode    OFF"; accent: root.gaming; pressed => { root.game(); } }
@@ -205,9 +206,9 @@ slint::slint! {
                     VerticalLayout {
                         spacing: 12px;
                         Label { height: 32px; text: root.heading; color: #2aebff; font-size: 18px; }
-                        if root.page == 1 || root.page == 2 || root.page == 7 || root.page == 6: LineEdit {
+                        LineEdit {
                             text <=> root.argument;
-                            placeholder-text: root.page == 1 ? "Renderer process ID for 60-second capture" : root.page == 2 ? "Process ID for review" : root.page == 7 ? "History retention in days" : "Optional local assistant question";
+                            placeholder-text: root.page == 1 ? "Renderer PID for capture" : root.page == 2 ? "Process ID for review" : root.page == 7 ? "Retention days or recovery ID" : root.page == 6 ? "Question or software ID" : "PID or recovery ID when requested";
                         }
                         TextEdit { text: root.report; read-only: true; wrap: word-wrap; }
                         HorizontalLayout {

@@ -105,3 +105,46 @@ pub fn timed_capture(arg:&str,target:f64)->Result<String>{
         assert!(super::timed_capture("not a PID",120.).is_err());
     }
 }
+
+pub fn parallel()->Result<String>{
+    use sha2::{Digest,Sha256};
+    if !crate::confirm("Load available CPU threads for two seconds? Run outside games."){return Ok("Canceled".into())}
+    let threads=std::thread::available_parallelism()?.get().min(64);
+    let start=Instant::now();
+    let workers=(0..threads).map(|_|std::thread::spawn(move||{
+        let mut count=0u64;
+        let data=vec![91u8;1<<20];
+        while start.elapsed()<Duration::from_secs(2){
+            std::hint::black_box(Sha256::digest(std::hint::black_box(&data))); count+=1;
+        }
+        count
+    })).collect::<Vec<_>>();
+    let mut total=0;
+    for worker in workers{total+=worker.join().map_err(|_|"CPU worker failed")?;}
+    let report=crate::insights::compare(&crate::storage::open()?,&format!("SHA-256 {threads} threads"),"MiB/s",total as f64/start.elapsed().as_secs_f64())?;
+    crate::storage::log("benchmark",&report)?;
+    Ok(report)
+}
+
+pub fn disk()->Result<String>{
+    use std::io::{Read,Write,Seek};
+    if !crate::confirm("Write, read and verify a new 64 MiB temporary test file in the SaTzCore data directory? This is a cached sequential test."){return Ok("Canceled".into())}
+    let db=crate::storage::open()?;
+    let path=crate::storage::directory().join(format!("bench-{}.tmp",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos()));
+    use std::os::windows::fs::OpenOptionsExt;
+    let mut f=std::fs::OpenOptions::new().read(true).write(true).custom_flags(0x04000000).create_new(true).open(path)?;
+    let block=vec![172u8;1<<20];
+    let mut buf=vec![0u8;1<<20];
+    let start=Instant::now();
+    for _ in 0..64{f.write_all(&block)?;}
+    f.sync_all()?;
+    let write=64./start.elapsed().as_secs_f64();
+    f.rewind()?;
+    let start=Instant::now();
+    for _ in 0..64{f.read_exact(&mut buf)?;if block!=buf{return Err("Readback failed".into())}}
+    let read=64./start.elapsed().as_secs_f64();
+    drop(f);
+    let output=format!("{}\n{}",crate::insights::compare(&db,"Cached write","MiB/s",write)?,crate::insights::compare(&db,"Cached read","MiB/s",read)?);
+    crate::storage::log("benchmark",&output)?;
+    Ok(output)
+}

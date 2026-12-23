@@ -1,0 +1,10 @@
+from pathlib import Path
+import re
+root=Path(__file__).resolve().parents[1]
+commands=(root/'src/actions.rs').read_text(encoding='utf8').split('fn pick(')[0]
+expected=['Compare sessions','Recording mode','Memory mode','Storage map','Maintenance','Quarantine','Restore item','Profile settings','Network activity','Driver backup','Repair Windows','Scan PID','Review cleanup','Restore cleanup','Recovery log','Startup review']
+missing=[n for n in expected if '"'+n+'"' not in commands]
+assert not missing,missing
+assert 'actions/upload-artifact' not in (root/'.github/workflows/windows.yml').read_text()
+assert len(re.findall(r'^\| \d\d \|',(root/'REQUIREMENTS.md').read_text(encoding='utf8'),re.M))==70
+print("Release integration checks passed")

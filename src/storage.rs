@@ -6,9 +6,10 @@ pub fn directory() -> PathBuf {
     if folder.join("portable.flag").is_file() {folder.join("data")}
     else {local()}
 }
-fn local()->PathBuf {
+pub fn local()->PathBuf {
     PathBuf::from(std::env::var_os("LOCALAPPDATA").expect("Windows user profile")).join("SaTzCore")
 }
+pub fn read_only()->rusqlite::Result<Connection>{Connection::open_with_flags(directory().join("history.sqlite"),rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)}
 pub fn open()->rusqlite::Result<Connection>{
     let dir=directory();
     let _=std::fs::create_dir_all(&dir);
@@ -23,7 +24,7 @@ pub fn log(category:&str,summary:&str)->rusqlite::Result<()>{
 }
 pub fn history()->rusqlite::Result<String>{
     let db=open()?;
-    let mut q=db.prepare("SELECT datetime(recorded,'unixepoch','localtime'),category,summary FROM history ORDER BY id DESC LIMIT 60")?;
+    let mut q=db.prepare("SELECT datetime(recorded,'unixepoch','localtime'),category,summary FROM history WHERE summary NOT LIKE 'metric|%' ORDER BY id DESC LIMIT 60")?;
     let rows=q.query_map([],|r|Ok(format!("{}   {}\n{}\n",r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))?;
     let rows=rows.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(if rows.is_empty(){"No recorded sessions or benchmarks yet.".into()}else{rows.join("\n")})

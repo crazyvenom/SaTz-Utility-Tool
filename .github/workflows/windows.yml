@@ -21,6 +21,7 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context=windows-validation -f description="Compiling and testing" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - run: python tests/check.py
+      - run: python tests/acceptance.py
       - run: node tests/preview.cjs
       - uses: actions/cache/restore@v4
         with:
@@ -57,13 +58,6 @@ jobs:
         shell: pwsh
         run: |
           if (Test-Path dist/portable/data) { Remove-Item -LiteralPath dist/portable/data -Recurse }
-      - uses: actions/upload-artifact@v4
-        id: binaries
-        with:
-          name: SaTzCore-Windows-x64
-          path: dist/
-          if-no-files-found: error
-          retention-days: 30
       - name: Report result
         if: always() && github.event_name == 'push'
         shell: bash
@@ -71,11 +65,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RESULT: ${{ job.status }}
           PHASE: "${{ steps.smoke.outcome }}-${{ steps.package.outcome }}-${{ steps.portable.outcome }}"
-          ARTIFACT: ${{ steps.binaries.outputs.artifact-url }}
         run: |
           if [[ "$RESULT" == success ]]; then
             summary="Windows build and tests passed"
-            gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=success -f context=download-windows -f target_url="$ARTIFACT"
           else
             RESULT=failure
             gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=failure -f context="phase / $PHASE" --silent
