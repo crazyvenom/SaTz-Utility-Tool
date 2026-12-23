@@ -13,7 +13,11 @@ This unsigned x64 build is for private evaluation before release. It is incomple
 4. Record for 30 seconds, stop, then open Gaming → Export samples and save to a new file. Verify CPU and RAM change. Unavailable sensors remain blank. Check Offline advice in Tools. Close and reopen. Confirm the history remains.
 5. Record the active plan in Gaming → Power plans. Toggle Gaming Mode and review the consent prompt. Turn it off and verify the original plan. Repeat with normal exit while active. If the plan is wrong, stop testing and inspect Settings → Recovery and Windows Power Options.
 
-## Dashboard alignment in private.3
+## Button help
+
+Pause over a button for 0.4 seconds. Check the sidebar, Boost My PC and a few buttons after scrolling. Move away to dismiss the tip. Hovering alone should never start a tool.
+
+## Dashboard alignment in private.4
 
 Close the previous version completely before starting this build. Maximize the window. Check that the wordmark stays at the top left, all eight tabs stay in the left column, and the selected profile sits beside the artwork. Confirm both lines of Boost My PC remain visible. Restore the window and resize again. The supplied Dashboard-example.png is a native Windows render with sample data.
 

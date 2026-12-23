@@ -88,6 +88,33 @@ pub fn verify(ui:&Dashboard){
     for line in [0.445,0.608]{
         assert!(count(x+d*0.2,y+7.+(d-14.)*line,d*0.6,(d-14.)*0.155,false)>25,"Missing Boost line {line}");
     }
+    if size().is_some() {
+        use slint::platform::{update_timers_and_animations, WindowEvent};
+        let pointer = |x:f64,y:f64| {
+            ui.window().dispatch_event(WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(x as f32, y as f32),
+            });
+            update_timers_and_animations();
+        };
+        let cy=foot+band*0.545+13.5;
+        for (px,py,name) in [
+            (side/2.,top+step*0.4,"Dashboard"),
+            (left+(span-d-2.*margin)/2.,cy,"Virus Scan"),
+            (x+d/2.,y+d/2.,"Boost My PC"),
+        ] {
+            pointer(px,py);
+            assert!(ui.get_hint().is_empty(),"Premature tip for {name}");
+            std::thread::sleep(std::time::Duration::from_millis(470));
+            update_timers_and_animations();
+            assert_eq!(ui.get_hint().as_str(),crate::help::describe(name),"Hover {name}");
+            let shown=ui.window().take_snapshot().unwrap();
+            let border=shown.as_bytes().chunks_exact(4).filter(|p| p[..3]==[20,226,250]).count();
+            assert!(border>200,"Tooltip border missing for {name}");
+            assert_eq!(ui.get_page(),0);
+        }
+        pointer(2.,2.);
+        assert!(ui.get_hint().is_empty(),"Tooltip left behind");
+    }
 }
 
 // Fixtures are restricted to the isolated smoke-test profile.

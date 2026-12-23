@@ -7,13 +7,40 @@ slint::slint! {
         vertical-alignment: center;
         overflow: elide;
     }
+    export global Help {
+        pure callback describe(string) -> string;
+        in-out property <string> current;
+        in-out property <length> middle;
+        in-out property <length> top;
+        in-out property <length> bottom;
+    }
+
+    // Anchor to the control rather than tracking every pointer movement.
+    component HintArea inherits TouchArea {
+        in property <string> topic;
+        mouse-cursor: pointer;
+        property <string> hovered: self.has-hover && !self.pressed ? self.topic : "";
+        changed hovered => {
+            if (self.hovered == "") {
+                if (Help.current == self.topic) { Help.current = ""; }
+            } else {
+                Help.current = self.hovered;
+                Help.middle = self.absolute-position.x + self.width / 2;
+                Help.top = self.absolute-position.y;
+                Help.bottom = Help.top + self.height;
+            }
+        }
+    }
+
     component Action inherits Rectangle {
         in property <string> title;
+        in property <string> topic: title;
         in property <bool> accent: false;
         in property <bool> available: true;
         callback pressed();
         accessible-role: button;
         accessible-label: title;
+        accessible-description: Help.describe(root.topic);
         accessible-action-default => { if (root.available) { root.pressed(); } }
         min-height: 40px;
         border-radius: 8px;
@@ -32,10 +59,10 @@ slint::slint! {
                 return reject;
             }
         }
-        active := TouchArea {
-            enabled: root.available;
-            mouse-cursor: pointer;
-            clicked => { root.pressed(); }
+        active := HintArea {
+            topic: root.topic;
+            mouse-cursor: root.available ? pointer : default;
+            clicked => { if (root.available) { root.pressed(); } }
         }
     }
     component Stat inherits Rectangle {
@@ -151,6 +178,7 @@ slint::slint! {
                 Label { x: root.side * 0.316; y: 0px; width: parent.width - self.x - 3px; height: parent.height; text: item; font-size: root.side * 0.089; }
                 accessible-role: button;
                 accessible-label: item;
+                accessible-description: Help.describe(item);
                 accessible-action-default => { root.navigate(i); }
                 border-color: nav-key.has-focus ? #ffffff : transparent;
                 border-width: 1px;
@@ -163,7 +191,7 @@ slint::slint! {
                         return reject;
                     }
                 }
-                hit := TouchArea { mouse-cursor: pointer; clicked => { root.navigate(i); } }
+                hit := HintArea { topic: item; clicked => { root.navigate(i); } }
             }
             Label { x: 18px; width: parent.width - 22px; y: parent.height - 39px; height: 25px; text: "LOCAL    /    WINDOWS"; color: #85a9c4; font-size: 11px; }
         }
@@ -196,8 +224,8 @@ slint::slint! {
                         HorizontalLayout {
                             x: 0px; y: parent.height * 0.44 + profile-block.title-size * 1.14;
                             width: min(620px,parent.width - 8px); height: min(58px,max(40px,root.height * 0.055)); spacing: 10px;
-                            Action { horizontal-stretch: 1; title: root.gaming ? "Gaming Mode    ON" : "Gaming Mode    OFF"; accent: root.gaming; pressed => { root.game(); } }
-                            Action { horizontal-stretch: 1; title: root.recording ? "■  Stop recording" : "◎  Record session"; accent: true; pressed => { root.capture(); } }
+                            Action { horizontal-stretch: 1; topic: root.gaming ? "Restore settings" : "Gaming Mode"; title: root.gaming ? "Gaming Mode    ON" : "Gaming Mode    OFF"; accent: root.gaming; pressed => { root.game(); } }
+                            Action { horizontal-stretch: 1; topic: root.recording ? "Stop recording" : "Record session"; title: root.recording ? "■  Stop recording" : "◎  Record session"; accent: true; pressed => { root.capture(); } }
                         }
                     }
                 }
@@ -232,6 +260,7 @@ slint::slint! {
                                 }
                                 accessible-role: button;
                                 accessible-label: name;
+                                accessible-description: Help.describe(name);
                                 accessible-action-default => { root.execute(name); }
                                 short-key := FocusScope {
                                     key-pressed(event) => {
@@ -242,7 +271,7 @@ slint::slint! {
                                         return reject;
                                     }
                                 }
-                                tap := TouchArea { mouse-cursor: pointer; clicked => { root.execute(name); } }
+                                tap := HintArea { topic: name; clicked => { root.execute(name); } }
                             }
                         }
                     }
@@ -271,6 +300,7 @@ slint::slint! {
                         }
                         accessible-role: button;
                         accessible-label: "Boost My PC";
+                        accessible-description: Help.describe("Boost My PC");
                         accessible-action-default => { root.execute("Boost My PC"); }
                         boost-key := FocusScope {
                             key-pressed(event) => {
@@ -281,7 +311,7 @@ slint::slint! {
                                 return reject;
                             }
                         }
-                        boost := TouchArea { mouse-cursor: pointer; clicked => { root.execute("Boost My PC"); } }
+                        boost := HintArea { topic: "Boost My PC"; clicked => { root.execute("Boost My PC"); } }
                     }
                 }
             }
@@ -341,6 +371,33 @@ slint::slint! {
                         }
                     }
                 }
+            }
+        }
+
+        // A single non-interactive layer escapes the scrolled command list.
+        property <string> pending: Help.current;
+        out property <string> hint;
+        changed pending => { root.hint = ""; }
+        changed page => { Help.current = ""; root.hint = ""; }
+        Timer {
+            running: root.pending != "" && root.hint == "";
+            interval: 400ms;
+            triggered => { root.hint = Help.describe(root.pending); }
+        }
+        if root.hint != "": Rectangle {
+            width: min(336px,root.width - 24px);
+            height: explanation.preferred-height + 24px;
+            x: clamp(Help.middle - self.width / 2,12px,root.width - self.width - 12px);
+            y: clamp(Help.top > self.height + 20px ? Help.top - self.height - 8px : Help.bottom + 8px,
+                     12px,root.height - self.height - 12px);
+            background: #0b2235;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: #14e2fa;
+            explanation := Text {
+                x: 14px; y: 12px; width: parent.width - 28px;
+                text: root.hint; wrap: word-wrap;
+                color: #f2f7ff; font-size: 15px;
             }
         }
     }

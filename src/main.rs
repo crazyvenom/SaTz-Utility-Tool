@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod actions;
+mod help;
 mod treemap;
 mod checkup;
 mod scanner;
@@ -103,6 +104,7 @@ fn run()->Result<(),slint::PlatformError>{
     let exact=std::env::args().any(|s|s=="--smoke-test") && std::env::args().any(|s|s=="--layout-only");
     if exact{validation::setup_renderer();}
     let ui=Dashboard::new()?;
+    ui.global::<ui::Help>().on_describe(|key| help::describe(key.as_str()).into());
     let artwork=image::load_from_memory(include_bytes!("../assets/dashboard.png")).expect("bundled artwork").into_rgba8();
     ui.set_art(Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(artwork.as_raw(),artwork.width(),artwork.height())));
     drop(artwork);

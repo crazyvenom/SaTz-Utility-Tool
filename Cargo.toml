@@ -1,6 +1,6 @@
 [package]
 name = "satzcore"
-version = "0.9.0-private.3"
+version = "0.9.0-private.4"
 edition = "2021"
 license = "GPL-3.0-only"
 publish = false
