@@ -124,3 +124,18 @@ mod tests {
         assert_eq!(s.summary(),"2 samples    Avg 30.0%    Peak 40.0%");
     }
 }
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+    #[test]
+    fn undo_is_idempotent() {
+        assert_eq!(reconcile(&"balanced",&"performance",&"balanced"),Undo::AlreadyRestored);
+    }
+    #[test]
+    fn emulator_budget_is_independent() {
+        let result=summarize(&[8.,9.,8.],120.).unwrap();
+        assert_eq!(result.over_budget,1);
+        assert!(result.low_one.is_none());
+    }
+}
