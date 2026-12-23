@@ -57,3 +57,28 @@ pub fn review(input:&str,close:bool)->Result<String>{
     unsafe{EnumWindows(Some(close_window),&mut request as *mut Request as isize);}
     Ok(if request.sent{"Close request sent. The application may still be running."}else{"No eligible visible window. Nothing was closed."}.into())
 }
+
+pub fn trim_self()->Result<String>{
+    #[link(name="kernel32")]
+    extern "system" {
+        fn GetCurrentProcess()->*mut std::ffi::c_void;
+        fn SetProcessWorkingSetSize(handle:*mut std::ffi::c_void,min:usize,max:usize)->i32;
+    }
+    if !crate::confirm("Trim only SaTzCore's own working set? Windows can reload these pages later. Other processes and the standby cache will not be touched."){return Ok("Canceled".into())}
+    let current=Pid::from_u32(std::process::id());
+    let mut system=System::new();
+    let mut used=||{
+        system.refresh_processes(ProcessesToUpdate::Some(&[current]),true);
+        system.process(current).map(|p|p.memory()>>20)
+    };
+    let before=used();
+    // The current-process pseudo handle cannot point to a game or third-party process.
+    if unsafe{SetProcessWorkingSetSize(GetCurrentProcess(),usize::MAX,usize::MAX)}==0{
+        return Err(std::io::Error::last_os_error().into())
+    }
+    let after=used();
+    match (before,after){
+        (Some(a),Some(b))=>Ok(format!("SaTzCore working set\nBefore   {a} MiB\nAfter   {b} MiB\nThis is a temporary change. No other process was trimmed.")),
+        _=>Ok("Windows accepted the request. Counters unavailable.".into())
+    }
+}

@@ -2,7 +2,7 @@
 
 Utility tool for Windows
 
-A personal Windows gaming and maintenance utility. The first public release target is **1.0.0**. This tree is a development snapshot with no installer or public binary.
+A personal Windows gaming and maintenance utility. The first public release target is **1.0.0**. The development workflow packages an installer and a portable EXE after compilation. These builds are unsigned and incomplete. See [delivery status](ROADMAP.md) for the limits.
 
 ![Approved design showing sample numbers](assets/dashboard.png)
 
@@ -26,7 +26,29 @@ Use Windows x64 with stable Rust MSVC, Visual Studio C++ build tools and a Windo
     cargo test --all-targets
     cargo run --release
 
-The development build only reads counters. It runs without elevation. The final Windows manifest and administrative safeguards are pending. The workflow builds and tests without publishing binaries. Commit Cargo.lock after the first successful resolution and switch CI to locked builds before packaging.
+The app runs with your current permissions. Use a standard account. The High Performance switch makes a real temporary Windows power plan change after confirmation. Switching it off or closing the app attempts to restore the previous plan. An externally changed power plan is preserved. Closure of an application cannot be undone. The Settings page offers a recovery retry.
+
+## Try a development build
+
+Open the successful Windows run under [Actions](https://github.com/crazyvenom/SaTz-Utility-Tool/actions) and download the SaTzCore-Windows-x64 artifact while signed into GitHub. Extract the full ZIP. Use one option.
+
+- For portable use, keep the portable folder intact, including portable.flag. Run SaTzCore-Portable.exe in a writable location.
+- For a per-user installation, run SaTzCore-Setup.exe. The installer adds Start menu and desktop shortcuts.
+
+The build is unsigned. Verify its source and the artifact before running. No paid API or sign-in is required by the desktop utility. Opening the app checks this repository for stable release tags. It never downloads or launches an update automatically.
+
+## What the controls do
+
+- **Record session** records CPU, GPU where available and peak RAM in a local summary. No audio, screen or game capture. Select Gaming to import a single-process PresentMon CSV for separate frame timing analysis.
+- **Boost My PC**, **Clean RAM** and **Clean Junk** start reviews. They do not indiscriminately flush memory or delete files. Review an eligible PID before requesting a graceful close.
+- **Virus Scan** requests a Defender custom scan without remediation. Existing Windows protection and cloud policies act independently. Confirm before scanning private material. Optional ClamAV requires ClamAV/clamscan.exe in Program Files with current definitions. YARA requires YARA/yara64.exe and trusted YARA/rules.yar there. Engines and definitions are not bundled. The VirusTotal button offers a browser lookup by file hash only.
+- **Local AI** requires an existing Ollama service on loopback port 11434 with llama3.2. Only the question you enter is sent. Do not include credentials.
+- **Network test** requests permission for eight connections to 1.1.1.1 port 443. Connection timings are distinct from game latency.
+- Save reports privately. They may contain paths, application names or event details.
+
+## Building from source
+
+Run the developer commands above. Then run packaging/build.ps1 with Inno Setup 6 available. Review tests in TESTING.md. Commit Cargo.lock after the first successful resolution and switch CI to locked builds before packaging.
 
 ## Repository
 

@@ -149,7 +149,7 @@ slint::slint! {
                         HorizontalLayout {
                             height: 86px; spacing: 12px;
                             for name[i] in ["Clean RAM","Virus Scan","Clean Junk"]: Rectangle {
-                                border-radius: 12px; border-width: 1px; border-color: tap.has-hover ? #00eeff : #42586c;
+                                border-radius: 12px; border-width: 1px; border-color: tap.has-hover ? #00f0ff : #42586c;
                                 background: @linear-gradient(180deg,#152433,#0c1521);
                                 HorizontalLayout {
                                     alignment: center; spacing: 10px;

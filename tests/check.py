@@ -23,3 +23,13 @@ for name in ('schema','journal'):
     else:
         raise AssertionError(name)
 print('70 decisions, links, manifest and two SQLite schemas validated')
+
+# Navigation is bound to action strings. Catch accidental menu drift before CI.
+actions=(p/'src/actions.rs').read_text(encoding='utf-8')
+menu,handlers=actions.split('fn pick(',1)
+handlers+=(p/'src/system.rs').read_text(encoding='utf-8')
+labels=[t for row in re.findall(r'&\[([^\]\n]+)\]\)',menu) for t in re.findall('"([^"]+)"',row)]
+assert len(labels)>55,len(labels)
+for title in labels:
+    assert f'"{title}"' in handlers or title in ('Recovery','NVIDIA sensors'),title
+print(len(set(labels)), 'distinct panel commands checked for handler references')

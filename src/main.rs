@@ -143,7 +143,7 @@ fn run()->Result<(),slint::PlatformError>{
             ui.set_report(sensor.as_ref().as_ref().map(|g|g.details()).unwrap_or_else(||"NVIDIA sensor interface unavailable".into()).into());
             return
         }
-        if ui.get_gaming() && matches!(action.as_str(),"CPU benchmark"|"Memory benchmark"|"Local AI"|"Duplicate files"){
+        if ui.get_gaming() && matches!(action.as_str(),"CPU benchmark"|"Trim SaTzCore"|"Memory benchmark"|"Local AI"|"Duplicate files"){
             ui.set_report("Turn off Gaming Mode before running this intensive task.".into());return
         }
         let arg=if action=="Save report"{ui.get_report()}else{ui.get_argument()}.to_string();
@@ -216,7 +216,13 @@ fn run()->Result<(),slint::PlatformError>{
             let ui=weak.upgrade().unwrap();
             assert_ne!(ui.get_cpu().as_str(),"Sampling");
             assert!(ui.get_ram().contains("GiB"));
-            for i in 0..8{navigate(&ui,i)}
+            ui.invoke_capture();
+            assert!(ui.get_recording());
+            ui.invoke_capture();
+            assert!(!ui.get_recording());
+            for i in 0..8{navigate(&ui,i);assert_eq!(ui.get_page(),i);}
+            assert!(storage::history().unwrap().contains("session"));
+            assert!(power::restore().is_ok());
             ui.hide().unwrap()
         });
     }

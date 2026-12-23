@@ -3,7 +3,7 @@ use rfd::FileDialog;
 pub const PAGES:&[(&str,&[&str])]=&[
     ("Maximum Gaming",&[]),
     ("Start Gaming Mode manually. Recording measures system load. Import a single-process PresentMon CSV for frame-time statistics.",&["Valorant • 400 FPS","MuMu • 120 FPS","Session history","Power plans","Power options","Game settings","Graphics settings","CPU benchmark","Network test"]),
-    ("Review normalized CPU load and memory use. Enter a PID to inspect it. Only supported desktop apps accept close requests.",&["CPU usage","RAM usage","Review PID","Request close","Startup entries","Startup settings","Scheduled tasks","Services"]),
+    ("Review normalized CPU load and memory use. Enter a PID to inspect it. Only supported desktop apps accept close requests.",&["CPU usage","RAM usage","Trim SaTzCore","Review PID","Request close","Startup entries","Startup settings","Scheduled tasks","Services"]),
     ("Select a local file or folder. Scans are manual. Windows Security can act independently. No automatic file uploads.",&["Virus Scan","Scan folder","ClamAV file","ClamAV folder","File fingerprint","VirusTotal hash","File signature","YARA file","Defender status","Threat history","Windows Security"]),
     ("Review storage before cleanup. Temporary files are counted first. Use Windows Storage settings to remove selected items.",&["Clean Junk","Storage settings","Largest files","Duplicate files","Drives","Drive health","Optimize drives","Software inventory","Store apps","Uninstall apps"]),
     ("Choose a report. Missing sensors are left unavailable.",&["System info","NVIDIA sensors","Drivers","Device problems","Windows Update","Drives","Drive health","Network","Network settings","Power plans"]),
@@ -17,6 +17,7 @@ fn pick(folder:bool)->Result<std::path::PathBuf>{
 pub fn run(name:&str,arg:&str)->Result<String>{
     match name{
         "CPU usage"=>process::list(false),
+        "Trim SaTzCore"=>process::trim_self(),
         "RAM usage"|"Clean RAM"=>process::list(true),
         "Review PID"|"Request close"=>process::review(arg,name=="Request close"),
         "Virus Scan"|"Scan folder"|"ClamAV file"|"ClamAV folder"=>{
@@ -69,5 +70,23 @@ pub fn run(name:&str,arg:&str)->Result<String>{
             storage::settings()
         }
         _=>system::query(name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn navigation_contract(){
+        assert_eq!(super::PAGES.len(),8);
+        for (i,(_,actions)) in super::PAGES.iter().enumerate().skip(1) {
+            assert!(!actions.is_empty(),"Empty panel {i}");
+            let mut seen=std::collections::HashSet::new();
+            for action in *actions{assert!(seen.insert(action));}
+        }
+    }
+    #[test]
+    fn unknown_actions_are_rejected(){
+        assert!(super::run("Unrecognized", "").is_err());
+        assert!(super::run("Review PID", "invalid PID").is_err());
     }
 }
