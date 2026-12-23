@@ -119,6 +119,7 @@ fn run()->Result<(),slint::PlatformError>{
         });
     }
     let prefs=Rc::new(RefCell::new(Prefs::load().unwrap_or_default()));
+    ui.set_gaming_shortcuts(prefs.borrow().get("shortcuts")=="Gaming");
     ui.set_profile(prefs.borrow().get("profile").into());
     if prefs.borrow().get("reminders")=="On" && ui.get_status().starts_with("Ready"){
         if let Ok(db)=storage::open(){
@@ -140,6 +141,9 @@ fn run()->Result<(),slint::PlatformError>{
     ui.on_game(move ||{
         let Some(ui)=weak.upgrade() else{return};
         if ui.get_busy(){return}
+        if !ui.get_gaming(){
+            if let Ok(latest)=Prefs::load(){ui.set_profile(latest.get("profile").into());game_options.replace(latest);}
+        }
         if ui.get_gaming(){
             if recover(&ui) && auto.replace(false) && ui.get_recording(){ui.invoke_capture()}
             return
@@ -195,7 +199,7 @@ fn run()->Result<(),slint::PlatformError>{
         }
         let action=label.to_string();
         if ui.get_page()==0 {
-            navigate(&ui,match action.as_str(){"Clean RAM"=>2,"Virus Scan"=>3,"Clean Junk"=>4,_=>6});
+            navigate(&ui,match action.as_str(){"Clean RAM"|"RAM usage"=>2,"Trial results"|"Load insights"=>1,"Virus Scan"=>3,"Clean Junk"=>4,_=>6});
         }
         ui.set_heading(label);
         if action=="Load insights"{ui.set_report(report_monitor.borrow().report().into());return}
@@ -207,14 +211,14 @@ fn run()->Result<(),slint::PlatformError>{
             ui.set_report(sensor.as_ref().as_ref().map(|g|g.details()).unwrap_or_else(||"NVIDIA sensor interface unavailable".into()).into());
             return
         }
-        if ui.get_gaming() && (scanner::task(&action) || matches!(action.as_str(),"Trial results"|"Boost My PC"|"Storage benchmark"|"Multi-core CPU"|"CPU benchmark"|"Trim SaTzCore"|"Memory benchmark"|"Local AI"|"Duplicate files")){
+        if ui.get_gaming() && (scanner::task(&action) || matches!(action.as_str(),"Trial results"|"Memory growth"|"Boost My PC"|"Storage benchmark"|"Multi-core CPU"|"CPU benchmark"|"Trim SaTzCore"|"Memory benchmark"|"Local AI"|"Duplicate files")){
             ui.set_report("Turn off Gaming Mode before running this intensive task.".into());return
         }
         let arg=if action=="Save report"{ui.get_report()}else{ui.get_argument()}.to_string();
         scanner::reset();
         ui.set_scanning(scanner::task(&action));
         ui.set_busy(true);
-        ui.set_status(if action.starts_with("Capture "){ "PresentMon   •   60-second frame capture" }else{"Working   •   Waiting for the selected task"}.into());
+        ui.set_status(if action=="Memory growth"{"Sampling process memory for 10 seconds"}else if action.starts_with("Capture "){ "PresentMon   •   60-second frame capture" }else{"Working   •   Waiting for the selected task"}.into());
         ui.set_report("Collecting results…".into());
         let target=ui.as_weak();
         let changed=editor.clone();
@@ -257,7 +261,7 @@ fn run()->Result<(),slint::PlatformError>{
         let hidden=ui.window().is_minimized();
         if dirty.swap(false,std::sync::atomic::Ordering::Acquire){
             if let Ok(db)=storage::read_only(){if let Ok(updated)=Prefs::from_db(&db){
-                ui.set_profile(updated.get("profile").into()); prefs.replace(updated);
+                ui.set_gaming_shortcuts(updated.get("shortcuts")=="Gaming"); ui.set_profile(updated.get("profile").into()); prefs.replace(updated);
             }}
 
         }

@@ -190,3 +190,38 @@ pub fn own_memory()->String{
     sys.refresh_processes(ProcessesToUpdate::Some(&[pid]),true);
     sys.process(pid).map(|p|format!("SaTzCore footprint   {:.1} MiB",p.memory() as f64/1048576.)).unwrap_or_else(||"Unavailable".into())
 }
+
+fn growth(values:&[u64])->Option<u64>{
+    if values.len()!=6{return None}
+    let delta=values[5].checked_sub(values[0])?;
+    (delta>=16<<20 && values.windows(2).filter(|v|v[1]>v[0]).count()>=4).then_some(delta)
+}
+pub fn trends()->Result<String>{
+    use std::collections::HashMap;
+    let mut observed=HashMap::new();
+    let mut system=System::new();
+    let start=std::time::Instant::now();
+    for i in 0..6{
+        if i!=0{std::thread::sleep(Duration::from_secs(2))}
+        system.refresh_processes(ProcessesToUpdate::All,true);
+        for p in system.processes().values(){
+            if p.start_time()==0{continue}
+            let key=(p.pid().as_u32(),p.start_time(),p.name().to_string_lossy().into_owned());
+            observed.entry(key).or_insert_with(Vec::new).push(p.memory());
+        }
+    }
+    let mut rows=observed.iter().filter_map(|((pid,_,name),v)|Some((growth(v)?,pid,name,v[0],v[5]))).collect::<Vec<_>>();
+    rows.sort_by_key(|r|std::cmp::Reverse(r.0));
+    let mut result=format!("{} processes grew by at least 16 MiB with four or more increases over {:.1}s. Six samples required. This is a short working-set observation. Repeat under similar conditions before inferring a leak.\n",rows.len(),start.elapsed().as_secs_f64());
+    for (delta,pid,name,a,b) in rows.into_iter().take(40){
+        result+=&format!("\n{pid}   {name}    {} → {} MiB   (+{} MiB)",a>>20,b>>20,delta>>20);
+    }
+    Ok(result)
+}
+#[test] fn growth_rules(){
+    let series=|v:[u64;6]|v.map(|n|n<<20);
+    assert_eq!(growth(&series([1,6,10,15,17,25])),Some(24<<20));
+    assert_eq!(growth(&series([1,1,1,1,1,200])),None);
+    assert_eq!(growth(&series([30,29,28,27,26,25])),None);
+    assert_eq!(growth(&[1,2]),None);
+}

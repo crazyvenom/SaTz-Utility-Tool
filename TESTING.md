@@ -29,3 +29,13 @@ The workflow runs release-mode Rust tests, creates a real Slint window with soft
 - The Windows smoke test uses fresh data directories, renders with the software backend at scale factors 1, 1.25 and 1.5 across the three launches, checks dashboard color regions and records for three seconds. It requires persisted samples. Inspect the separate browser job for walkthrough results.
 - Before distribution, run the manual matrix above on Windows 10, verify optional engines with harmless test fixtures and validate administrator prompts, recovery, installation and upgrade on disposable systems. Record failed and skipped checks separately. Test both games on target hardware following PERFORMANCE.md. Do not publish private reports.
 - A synthetic 1,000-interval trace with one 25 ms spike exercises the CSV-to-database path against the isolated smoke profile. It verifies the slow second and nearby CPU reading. This fixture cannot validate the clock offset on a live PresentMon capture or demonstrate an actual FPS improvement.
+
+## Private acceptance on the gaming PC
+
+Public distribution stays on hold until the feature work is complete and the owner has tested the candidate privately. GitHub Actions on a public repository is for build validation only. Keep the candidate, results, game traces and personal diagnostics out of the repository.
+
+1. Test a clean Windows 10 installation and the portable copy separately. Check keyboard focus with Tab, Enter and Space. Compare the Classic dashboard at the actual display scale. Switch Quick actions to Gaming, switch profiles and confirm the original choices return.
+2. Use harmless fixtures for scanning. Check missing engines, a cancelled scan and Local only. Verify an incomplete result stays inconclusive. Do not disable Windows Security. Confirm Stop scan ends the app's scanner command. Windows may continue its own operations.
+3. With the app idle record the original power plan. Toggle Gaming Mode manually and confirm the plan after exit. Test cancellation, an unsupported plan, and externally changed settings on a disposable VM first.
+4. Follow [the benchmark protocol](PERFORMANCE.md). Gaming → Private trials explains the six CSV files. Select Valorant or MuMu and use Trial results outside Gaming Mode. Keep the two game sets in different folders. Use the same display refresh for the whole set. Repeat after any display upgrade.
+5. Review results locally. Record crashes, missing readings, regressions and unresolved recovery issues before considering release. Approval is a separate step. Do not publish reports from the PC.

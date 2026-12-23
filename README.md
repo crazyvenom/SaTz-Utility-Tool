@@ -60,3 +60,11 @@ Clone the project with Git and enter the checkout before running the developer c
 [Build and browser checks](https://github.com/crazyvenom/SaTz-Utility-Tool/actions) run separately from public releases. Keep diagnostics outside Git.
 
 [GPL-3.0-only](LICENSE). No paid tier or mandatory cloud account.
+
+## Private testing features
+
+- Gaming → Private trials describes a three-pair comparison using PresentMon CSV files. Trial results compares matching normal and Gaming Mode captures using median changes and ranges. It does not launch games or modify game clients.
+- Each profile remembers recording, polling, boost, power, charts, shortcuts and memory preferences. Classic is the default dashboard. Settings → Quick actions switches to gaming diagnostics. Process protection and scan permissions stay separate.
+- Processes → Memory growth samples six times over about ten seconds. It reports sustained increases of at least 16 MiB and does not close any software.
+- Security → Scanner readiness checks provider files and Defender status. Stop scan requests cancellation of the current scanner command. Time limits are 300 seconds per Defender or ClamAV command, 75 for YARA and 30 for signature inspection. Output above 8 KiB on either stream is marked incomplete. Local only skips Defender custom scans, certificate checks and browser hash lookups within manual file scanning. Windows protection operates independently. Local only is a scan preference, not a system-wide network control.
+- Settings → Clear history removes a selected category after confirmation. Associated samples are deleted with session records. Backups and undo information are retained separately.

@@ -18,10 +18,20 @@ slint::slint! {
         min-height: 40px;
         border-radius: 8px;
         border-width: 1px;
-        border-color: active.has-hover || root.accent ? #00e7fa : #344b60;
+        border-color: keys.has-focus ? #ffffff : active.has-hover || root.accent ? #00e7fa : #344b60;
         background: active.pressed ? #075781 : active.has-hover ? #173b54 : #101e2c;
         opacity: available ? 1 : 0.5;
         Label { text: root.title; font-size: 14px; font-weight: 600; horizontal-alignment: center; }
+        keys := FocusScope {
+            enabled: root.available;
+            key-pressed(event) => {
+                if (event.text == Key.Return || event.text == " ") {
+                    if (!event.repeat) { root.pressed(); }
+                    return accept;
+                }
+                return reject;
+            }
+        }
         active := TouchArea {
             enabled: root.available;
             mouse-cursor: pointer;
@@ -67,6 +77,7 @@ slint::slint! {
         in property <bool> recording;
         in property <bool> busy;
         in property <bool> scanning;
+        in property <bool> gaming-shortcuts;
         in property <string> status: "Ready";
         in property <string> report;
         in property <string> heading;
@@ -107,6 +118,20 @@ slint::slint! {
                     source-clip-width: 42; source-clip-height: 42;
                 }
                 Label { x: 50px; text: item; font-size: 16px; }
+                accessible-role: button;
+                accessible-label: item;
+                accessible-action-default => { root.navigate(i); }
+                border-color: nav-key.has-focus ? #ffffff : transparent;
+                border-width: 1px;
+                nav-key := FocusScope {
+                    key-pressed(event) => {
+                        if (event.text == Key.Return || event.text == " ") {
+                            if (!event.repeat) { root.navigate(i); }
+                            return accept;
+                        }
+                        return reject;
+                    }
+                }
                 hit := TouchArea { mouse-cursor: pointer; clicked => { root.navigate(i); } }
             }
             Label { x: 18px; y: parent.height - 42px; height: 25px; text: "LOCAL    /    WINDOWS"; color: #85a9c4; font-size: 11px; }
@@ -150,17 +175,29 @@ slint::slint! {
                         Label { height: 27px; text: "━━   QUICK ACTIONS"; color: #a2f5ff; font-size: 12px; letter-spacing: 2px; }
                         HorizontalLayout {
                             height: 86px; spacing: 12px;
-                            for name[i] in ["Clean RAM","Virus Scan","Clean Junk"]: Rectangle {
-                                border-radius: 12px; border-width: 1px; border-color: tap.has-hover ? #00f0ff : #42586c;
+                            for name[i] in [root.gaming-shortcuts ? "RAM usage" : "Clean RAM",root.gaming-shortcuts ? "Load insights" : "Virus Scan",root.gaming-shortcuts ? "Trial results" : "Clean Junk"]: Rectangle {
+                                border-radius: 12px; border-width: 1px; border-color: short-key.has-focus ? #ffffff : tap.has-hover ? #00f0ff : #42586c;
                                 background: @linear-gradient(180deg,#152433,#0c1521);
                                 HorizontalLayout {
                                     alignment: center; spacing: 10px;
-                                    prior := Image {
+                                    if !root.gaming-shortcuts: Image {
                                         width: 40px; height: 40px;
                                         source: root.art; source-clip-x: i == 0 ? 305 : i == 1 ? 612 : 936; source-clip-y: 793;
                                         source-clip-width: 69; source-clip-height: 69;
                                     }
                                     Label { text: name; font-weight: 700; }
+                                }
+                                accessible-role: button;
+                                accessible-label: name;
+                                accessible-action-default => { root.execute(name); }
+                                short-key := FocusScope {
+                                    key-pressed(event) => {
+                                        if (event.text == Key.Return || event.text == " ") {
+                                            if (!event.repeat) { root.execute(name); }
+                                            return accept;
+                                        }
+                                        return reject;
+                                    }
                                 }
                                 tap := TouchArea { mouse-cursor: pointer; clicked => { root.execute(name); } }
                             }
@@ -168,7 +205,7 @@ slint::slint! {
                     }
                     Rectangle {
                         width: self.height; border-radius: self.height / 2;
-                        border-width: 3px; border-color: #00e9ed;
+                        border-width: 3px; border-color: boost-key.has-focus ? #ffffff : #00e9ed;
                         background: boost.has-hover ? #0a4763 : #081826;
                         Rectangle {
                             x: 7px; y: 7px; width: parent.width - 14px; height: parent.height - 14px;
@@ -177,6 +214,18 @@ slint::slint! {
                                 alignment: center;
                                 Image { height: 36px; source: root.art; source-clip-x: 1350; source-clip-y: 728; source-clip-width: 79; source-clip-height: 72; image-fit: contain; }
                                 Label { height: 62px; text: "Boost\nMy PC"; font-weight: 800; font-size: 23px; horizontal-alignment: center; }
+                            }
+                        }
+                        accessible-role: button;
+                        accessible-label: "Boost My PC";
+                        accessible-action-default => { root.execute("Boost My PC"); }
+                        boost-key := FocusScope {
+                            key-pressed(event) => {
+                                if (event.text == Key.Return || event.text == " ") {
+                                    if (!event.repeat) { root.execute("Boost My PC"); }
+                                    return accept;
+                                }
+                                return reject;
                             }
                         }
                         boost := TouchArea { mouse-cursor: pointer; clicked => { root.execute("Boost My PC"); } }
