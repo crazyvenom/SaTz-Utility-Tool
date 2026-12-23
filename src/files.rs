@@ -54,6 +54,9 @@ pub fn inspect(path:&Path,duplicates:bool)->Result<String>{
 }
 
 pub fn scan(path:&Path,engine:&str)->Result<String>{
+    if engine=="Defender" && crate::preferences::Prefs::load()?.get("privacy")=="Local only"{
+        return Err("Local only skips Defender because Windows may submit samples. Use ClamAV or YARA.".into())
+    }
     let folder=PathBuf::from(std::env::var_os("ProgramFiles").ok_or("Program Files unavailable")?);
     if !path.is_absolute() || !regular(&fs::symlink_metadata(path)?) {return Err("Select a local file or directory".into())}
     let (exe,args)=match engine {
@@ -61,11 +64,11 @@ pub fn scan(path:&Path,engine:&str)->Result<String>{
         _=>(folder.join(r"Windows Defender\MpCmdRun.exe"),vec!["-Scan","-ScanType","3","-DisableRemediation","-File"])
     };
     if !exe.is_file(){return Err(format!("Engine unavailable at {}. No scan ran.",exe.display()).into())}
-    let out=std::process::Command::new(&exe).current_dir(crate::system::dir()).args(args).arg(path)
-        .creation_flags(0x08000000).output()?;
+    let out=crate::scanner::run(std::process::Command::new(&exe).current_dir(crate::system::dir()).args(args).arg(path)
+        .creation_flags(0x08000000),300)?;
     let text=match (engine,out.status.code()){
         (_,Some(0))=>"Engine reported no outstanding detection. Check the coverage below.",
-        ("ClamAV scan",Some(1))=>"ClamAV reported a detection.",
+        ("ClamAV scan",Some(1))=>"ClamAV alert. Review the name and any scan limit warnings.",
         ("ClamAV scan",_)=>"ClamAV scan incomplete. Check definitions and permissions.",
         (_,Some(2))=>"Possible detection or incomplete scan. Review the engine report.",
         _=>"Scan inconclusive. Check Windows Security and engine availability."
@@ -157,9 +160,10 @@ mod tests{
 }
 
 pub fn signature(path:&Path)->Result<String>{
-    let out=crate::system::command(r"WindowsPowerShell\v1.0\powershell.exe")
+    if crate::preferences::Prefs::load()?.get("privacy")=="Local only"{return Err("Online certificate checks skipped.".into())}
+    let out=crate::scanner::run(crate::system::command(r"WindowsPowerShell\v1.0\powershell.exe")
         .env("SATZ_FILE",path)
-        .args(["-NoProfile","-NonInteractive","-Command",r#"$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.Encoding]::UTF8;Get-AuthenticodeSignature -LiteralPath $env:SATZ_FILE | Select Status,StatusMessage,@{Name='Publisher';Expression={$_.SignerCertificate.Subject}} | Format-List"#]).output()?;
+        .args(["-NoProfile","-NonInteractive","-Command",r#"$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.Encoding]::UTF8;Get-AuthenticodeSignature -LiteralPath $env:SATZ_FILE | Select Status,StatusMessage,@{Name='Publisher';Expression={$_.SignerCertificate.Subject}} | Format-List"#]),30)?;
     if !out.status.success(){return Err("Signature check unavailable".into())}
     Ok(format!("{}\n{}\nA valid signature alone does not establish file safety.",path.display(),String::from_utf8_lossy(&out.stdout)))
 }
@@ -170,27 +174,41 @@ pub fn yara(path:&Path)->Result<String>{
     let rules=base.join("rules.yar");
     if !exe.is_file() || !rules.is_file(){return Err(format!("Requires yara64.exe and trusted rules.yar in {}. No scan ran.",base.display()).into())}
 
-    let out=std::process::Command::new(exe).current_dir(&base).creation_flags(0x08000000)
-        .args(["-a","60"]).arg(rules).arg(path).output()?;
+    let out=crate::scanner::run(std::process::Command::new(exe).current_dir(&base).creation_flags(0x08000000)
+        .args(["-a","60"]).arg(rules).arg(path),75)?;
     if !out.status.success(){return Err(format!("Rules scan failed: {}",String::from_utf8_lossy(&out.stderr)).into())}
     Ok(if out.stdout.is_empty(){"No matching rules in the selected rule set. Coverage is limited.".into()}
         else{format!("Review matching rules\n{}",String::from_utf8_lossy(&out.stdout))})
 }
 
+fn scan_hash(path:&Path)->Result<String>{
+    let mut source=File::open(path)?;
+    let mut buf=vec![0;65536];
+    let mut hash=Sha256::new();
+    loop{
+        crate::scanner::check()?;
+        let n=source.read(&mut buf)?;
+        if n==0{break}
+        hash.update(&buf[..n]);
+    }
+    Ok(format!("{hash:x}",hash=hash.finalize()))
+}
 pub fn combined(path:&Path)->Result<String>{
     if !path.is_file() || !regular(&fs::symlink_metadata(path)?) {return Err("Select a regular file".into())}
     if !crate::confirm(&format!("Analyze {} with installed Defender, ClamAV and YARA? No automatic uploads by SaTzCore. Windows protection and sample policies apply. Engines may be unavailable.",path.display())){
         return Ok("Canceled".into())
     }
-    let hash=digest(path)?;
+    let hash=scan_hash(path)?;
     let mut report=format!("{}\nSHA-256   {hash}\nReview each engine separately. Missing results do not establish safety.",path.display());
     let mut completed=0;
     for (name,test) in [("Defender",0),("ClamAV",1),("YARA",2),("Authenticode",3)]{
-        if digest(path)?!=hash{return Err("Selected file changed. Discard this report and rescan.".into())}
+        crate::scanner::check()?;
+        if scan_hash(path)?!=hash{return Err("Selected file changed. Discard this report and rescan.".into())}
         let result=match test {
             0=>scan(path,"Defender"),
             1=>scan(path,"ClamAV scan"),
             2=>yara(path),
+            _ if crate::preferences::Prefs::load()?.get("privacy")=="Local only"=>Err("Online certificate checks skipped.".into()),
             _=>signature(path)
         };
         report+=&format!("\n\n━━ {name}\n");
@@ -199,7 +217,8 @@ pub fn combined(path:&Path)->Result<String>{
             Err(e)=>report+=&format!("Unavailable or incomplete: {e}")
         }
     }
-    if digest(path)?!=hash{return Err("File changed while scanning. Discard this report.".into())}
+    crate::scanner::check()?;
+    if scan_hash(path)?!=hash{return Err("File changed while scanning. Discard this report.".into())}
     if completed==0 {report.push_str("\n\nInconclusive. No scanner returned a result.")}
     if crate::preferences::Prefs::load()?.get("privacy")=="Hash on scan"{report+=&reputation(path)?;}
     crate::storage::log("scan",&format!("Manual scan   {completed} of 3 engines returned reports. Results require review."))?;
@@ -223,7 +242,8 @@ mod audit_tests{
 pub fn reputation(path:&Path)->Result<String>{
     let prefs=crate::preferences::Prefs::load()?;
     if prefs.get("privacy")=="Local only"{return Ok("Local-only mode. No fingerprint shared.".into())}
-    let hash=digest(path)?;
+    let hash=scan_hash(path)?;
+    crate::scanner::check()?;
     if prefs.get("privacy")=="Hash on scan" || crate::confirm(&format!("Share this fingerprint in a VirusTotal browser lookup? The file remains local.\n{hash}")){
         crate::system::command("explorer.exe").arg(format!("https://www.virustotal.com/gui/file/{hash}")).spawn()?;
         return Ok(format!("\nVirusTotal requested for {hash}. Review findings in the browser."))

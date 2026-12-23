@@ -108,3 +108,17 @@ pub fn export_samples()->crate::system::Result<String>{
         assert_eq!(count(),0);
     }
 }
+
+pub fn clear(category:&str)->crate::system::Result<String>{
+    let category=category.trim();
+    let mut db=open()?;
+    let valid=db.query_row("SELECT EXISTS(SELECT 1 FROM retention WHERE category=?)",[category],|r|r.get::<_,bool>(0))?;
+    if !valid{return Ok("Enter one history category first • session, benchmark, sensors, scan, diagnostics or optimization. Recovery and settings are kept.".into())}
+    let tx=db.transaction()?;
+    let n=tx.query_row("SELECT COUNT(*) FROM history WHERE category=?",[category],|r|r.get::<_,i64>(0))?;
+    if n==0{return Ok("No matching records.".into())}
+    if !crate::confirm(&format!("Permanently delete {n} {category} history records and associated samples? This cannot be undone. Recovery and preferences stay unchanged.")){return Ok("Canceled".into())}
+    let changed=tx.execute("DELETE FROM history WHERE category=?",[category])?;
+    tx.commit()?;
+    Ok(format!("Deleted {changed} records from {category}."))
+}

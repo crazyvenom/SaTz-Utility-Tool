@@ -1,5 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod actions;
+mod scanner;
+mod trials;
 mod preferences;
 mod insights;
 mod vault;
@@ -184,7 +186,13 @@ fn run()->Result<(),slint::PlatformError>{
     let report_monitor=monitor.clone();
     ui.on_execute(move |label|{
         let Some(ui)=weak.upgrade() else{return};
-        if ui.get_busy(){return}
+        if ui.get_busy(){
+            if label=="Stop scan" && ui.get_scanning(){
+                scanner::cancel();
+                ui.set_status("Stopping scan • close any open selection dialog".into());
+            }
+            return
+        }
         let action=label.to_string();
         if ui.get_page()==0 {
             navigate(&ui,match action.as_str(){"Clean RAM"=>2,"Virus Scan"=>3,"Clean Junk"=>4,_=>6});
@@ -199,10 +207,12 @@ fn run()->Result<(),slint::PlatformError>{
             ui.set_report(sensor.as_ref().as_ref().map(|g|g.details()).unwrap_or_else(||"NVIDIA sensor interface unavailable".into()).into());
             return
         }
-        if ui.get_gaming() && matches!(action.as_str(),"Boost My PC"|"Storage benchmark"|"Multi-core CPU"|"CPU benchmark"|"Trim SaTzCore"|"Memory benchmark"|"Local AI"|"Duplicate files"){
+        if ui.get_gaming() && (scanner::task(&action) || matches!(action.as_str(),"Trial results"|"Boost My PC"|"Storage benchmark"|"Multi-core CPU"|"CPU benchmark"|"Trim SaTzCore"|"Memory benchmark"|"Local AI"|"Duplicate files")){
             ui.set_report("Turn off Gaming Mode before running this intensive task.".into());return
         }
         let arg=if action=="Save report"{ui.get_report()}else{ui.get_argument()}.to_string();
+        scanner::reset();
+        ui.set_scanning(scanner::task(&action));
         ui.set_busy(true);
         ui.set_status(if action.starts_with("Capture "){ "PresentMon   •   60-second frame capture" }else{"Working   •   Waiting for the selected task"}.into());
         ui.set_report("Collecting results…".into());
@@ -219,7 +229,7 @@ fn run()->Result<(),slint::PlatformError>{
             let _=target.upgrade_in_event_loop(move |ui|{
                 ui.set_status(if ok{"Task finished"}else{"Review details"}.into());
                 changed.store(true,std::sync::atomic::Ordering::Release);
-                ui.set_report(message.into());ui.set_busy(false);
+                ui.set_report(message.into());ui.set_scanning(false);ui.set_busy(false);
             });
         });
     });

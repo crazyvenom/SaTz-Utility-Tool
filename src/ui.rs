@@ -66,6 +66,7 @@ slint::slint! {
         in property <bool> gaming;
         in property <bool> recording;
         in property <bool> busy;
+        in property <bool> scanning;
         in property <string> status: "Ready";
         in property <string> report;
         in property <string> heading;
@@ -213,7 +214,7 @@ slint::slint! {
                         TextEdit { text: root.report; read-only: true; wrap: word-wrap; }
                         HorizontalLayout {
                             height: 44px; spacing: 10px;
-                            Action { title: "Save report"; available: !root.busy; pressed => { root.execute("Save report"); } }
+                            Action { title: root.scanning ? "Stop scan" : "Save report"; available: root.scanning || !root.busy; pressed => { root.execute(root.scanning ? "Stop scan" : "Save report"); } }
                             Action { title: root.recording ? "Stop recording" : "Record session"; pressed => { root.capture(); } }
                             Action { title: root.gaming ? "Restore settings" : "Gaming Mode"; pressed => { root.game(); } }
                         }
