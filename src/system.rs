@@ -91,10 +91,14 @@ mod tests{
 }
 
 #[cfg(test)]
-mod tests{
+mod diagnostics_tests{
     #[test] fn resolve_shell(){
         let exe=super::command("explorer.exe");
         assert_eq!(std::path::Path::new(exe.get_program()).parent(),super::dir().parent());
+    }
+    #[test] fn exercise_memory_report(){
+        let report=super::powershell(include_str!("reports/pressure.ps1")).unwrap();
+        assert!(report.contains("CommittedMiB") && report.contains("PercentProcessorTime"),"{report}");
     }
     #[test] fn parse_diagnostics(){
         for script in [include_str!("reports/packet.ps1"),include_str!("reports/dns.ps1"),include_str!("reports/gpu.ps1"),include_str!("reports/pressure.ps1")]{

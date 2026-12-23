@@ -208,7 +208,7 @@ slint::slint! {
                         Label { height: 32px; text: root.heading; color: #2aebff; font-size: 18px; }
                         LineEdit {
                             text <=> root.argument;
-                            placeholder-text: root.page == 1 ? "Renderer PID for capture" : root.page == 2 ? "Process ID for review" : root.page == 7 ? "Retention days or recovery ID" : root.page == 6 ? "Question or software ID" : "PID or recovery ID when requested";
+                            placeholder-text: root.page == 1 ? "Renderer PID for capture" : root.page == 2 ? "Process ID for review" : root.page == 7 ? "Retention days or recovery ID" : root.page == 4 ? "Package ID list or recovery ID" : root.page == 6 ? "Question or package IDs" : "PID or recovery ID when requested";
                         }
                         TextEdit { text: root.report; read-only: true; wrap: word-wrap; }
                         HorizontalLayout {

@@ -33,3 +33,6 @@ assert len(labels)>55,len(labels)
 for title in labels:
     assert f'"{title}"' in handlers or title in ('Recovery','NVIDIA sensors'),title
 print(len(set(labels)), 'distinct panel commands checked for handler references')
+for src in (p/'src').glob('*.rs'):
+    modules=re.findall(r'^mod\s+(\w+)\s*\{',src.read_text(encoding='utf-8'),re.M)
+    assert len(set(modules))==len(modules),src
