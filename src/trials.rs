@@ -90,6 +90,20 @@ pub fn review()->Result<String>{
         for i in 0..=31000/ms{csv+=&format!("test,3,x,{},{}\n",(i*ms) as f64/1000.,ms);}
         csv
     }
+    #[test] fn save_without_overwrite(){
+        let d=std::env::temp_dir().join(format!("trial-test-{}",std::process::id()));
+        std::fs::create_dir(&d).unwrap();
+        let src=d.join("frames.csv");
+        let dst=d.join("A1.csv");
+        let bytes=sample(4);
+        std::fs::write(&src,&bytes).unwrap();
+        preserve(&src,&dst,400.).unwrap();
+        assert!(preserve(&src,&dst,400.).is_err());
+        assert_eq!(std::fs::read_to_string(&dst).unwrap(),bytes);
+        std::fs::remove_file(src).unwrap();
+        std::fs::remove_file(dst).unwrap();
+        std::fs::remove_dir(d).unwrap();
+    }
     #[test] fn pairs(){
         let mut runs=[5,4,5,4,5,6].map(|ms|parse(sample(ms).as_bytes(),400.).unwrap());
         let report=compare(&runs,400.).unwrap();

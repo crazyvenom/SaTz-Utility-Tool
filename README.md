@@ -30,7 +30,7 @@ The app runs with your current permissions. Use a standard account. The High Per
 
 ## Distribution
 
-[Actions](https://github.com/crazyvenom/SaTz-Utility-Tool/actions) tests an unsigned per-user installer and portable package on a hosted Windows runner. The workflow does not publish these executables. Update discovery checks GitHub for stable releases on launch. No automatic download or installation is enabled.
+[Actions](https://github.com/crazyvenom/SaTz-Utility-Tool/actions) tests an unsigned per-user installer and portable package on a hosted Windows runner. A designated private test run creates an unpublished draft for repository maintainers. See [private testing](PRIVATE_TEST.md). No public executable release is enabled. Update discovery checks GitHub for stable releases on launch. No automatic download or installation is enabled.
 
 ## What the controls do
 
@@ -68,3 +68,12 @@ Clone the project with Git and enter the checkout before running the developer c
 - Processes → Memory growth samples six times over about ten seconds. It reports sustained increases of at least 16 MiB and does not close any software.
 - Security → Startup files lists accessible, unambiguous local executable targets of startup entries. Use Scan startup with a listed number to inspect only that file. Scanner readiness checks provider files and Defender status. Stop scan requests cancellation of the current scanner command. Time limits are 300 seconds per Defender or ClamAV command, 75 for YARA and 30 for signature inspection. Output above 8 KiB on either stream is marked incomplete. Local only skips Defender custom scans, certificate checks and browser hash lookups within manual file scanning. Windows protection operates independently. Local only is a scan preference, not a system-wide network control.
 - Settings → Clear history removes a selected category after confirmation. Associated samples are deleted with session records. Backups and undo information are retained separately.
+
+
+## Changes for the private PC test
+
+- Save trial accepts a renderer PID and A1 through B3. It checks Gaming Mode state and will not overwrite an existing file. The selected trace folder is separate from session history. The comparison only keeps aggregate results in history.
+- Offline advice uses measured CPU, GPU and RAM history, with explicit thresholds. Optional local Ollama remains separate. The launch test times five fixed Windows command runs. Driver candidates uses a Windows Update search after approval. Network rates shows interface totals. App traffic opens Windows Resource Monitor.
+- Crash patterns groups recent application faults. App dependencies reviews current-user Store dependency links. Neither changes installed software.
+- Settings → Privacy presets switches between local-only scanning with manual update checks and ask-first lookups with launch checks. Scanner exclusions apply to SHA-256 fingerprints during multi-engine reviews only. They do not change Defender, independent engine scans or Windows policy.
+- Third-party ClamAV and YARA commands use Windows job limits after process creation. These constrain resource use and child processes. They do not provide a security sandbox. Keep the utility unelevated.

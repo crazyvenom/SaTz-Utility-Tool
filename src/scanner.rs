@@ -26,7 +26,10 @@ fn drain(mut pipe:impl Read)->std::io::Result<(Vec<u8>,bool)>{
 }
 pub fn run(cmd:&mut Command,seconds:u64)->Result<Output>{
     check()?;
+    let name=std::path::Path::new(cmd.get_program()).file_name().and_then(|n|n.to_str()).unwrap_or("");
+    let limits=if matches!(name,"clamscan.exe"|"yara64.exe"){Some(crate::job::limits()?)}else{None};
     let mut child=cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    if let Some(job)=&limits{crate::job::bind(job,&mut child)?;}
     let out=child.stdout.take().unwrap();
     let err=child.stderr.take().unwrap();
     let stdout=std::thread::spawn(move||drain(out));

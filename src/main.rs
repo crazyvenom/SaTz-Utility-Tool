@@ -1,6 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod actions;
 mod scanner;
+mod job;
 mod trials;
 mod preferences;
 mod insights;
